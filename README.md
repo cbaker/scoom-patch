@@ -1,6 +1,4 @@
-# simos-says
-
-> *"Simos says: switch maps, hold boost, don't melt a piston."*
+# scoom-patch
 
 A clean-room reverse-engineering and custom-patch workspace for **Continental Simos 18** ECUs (starting with `5G0906259L__0002`, S50 box code), aimed at authoring custom ECU patches.
 
