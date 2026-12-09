@@ -81,6 +81,7 @@ run_tricore_tool() {
             exit 1
         fi
         docker run --rm --platform linux/amd64 \
+            -u "$(id -u):$(id -g)" \
             -v "${REPO_ROOT}:/work" \
             -w /work \
             "${DOCKER_IMAGE}" \
@@ -91,7 +92,8 @@ run_tricore_tool() {
 }
 
 BC_FILE="${OUT_DIR}/${PATCH_NAME}.bc"
-rm -f "${BC_FILE}"
+LL_FILE="${OUT_DIR}/${PATCH_NAME}.ll"
+rm -f "${BC_FILE}" "${LL_FILE}"
 
 echo "=== [1/4] Rust (#![no_std]) -> LLVM Bitcode (${RUST_TARGET}${ECU_TARGET:+, target-${ECU_TARGET}}) ==="
 (
@@ -103,7 +105,7 @@ echo "=== [1/4] Rust (#![no_std]) -> LLVM Bitcode (${RUST_TARGET}${ECU_TARGET:+,
         --target "${RUST_TARGET}" \
         --release \
         ${CARGO_FEATURE_ARGS[@]+"${CARGO_FEATURE_ARGS[@]}"} \
-        -- --emit=llvm-bc="${BC_FILE}"
+        -- --emit=llvm-bc="${BC_FILE}",llvm-ir="${LL_FILE}"
 )
 
 if [[ ! -f "${BC_FILE}" ]]; then
@@ -121,7 +123,6 @@ CBE_FILE_REL="build/${PATCH_NAME}/${PATCH_NAME}.cbe.c"
 LL_FILE_REL="build/${PATCH_NAME}/${PATCH_NAME}.ll"
 BC_FILE_REL="build/${PATCH_NAME}/${PATCH_NAME}.bc"
 run_tricore_tool llvm-cbe "${BC_FILE_REL}" -o "${CBE_FILE_REL}"
-run_tricore_tool sh -c "(command -v llvm-dis-22 || command -v llvm-dis) >/dev/null && \$(command -v llvm-dis-22 || command -v llvm-dis) '${BC_FILE_REL}' -o '${LL_FILE_REL}' || true"
 
 # 1. Strip hosted <stdlib.h>/<alloca.h>/<math.h> includes if llvm-cbe emitted them;
 #    tricore/cbe_compat.h supplies freestanding replacements.
