@@ -1,11 +1,29 @@
-//! Clean-room Simple Wastegate (`swg`) patch for Continental Simos 18 / 18.10.
+//! Simple Wastegate (`swg`) patch for Continental Simos 18 / 18.10.
 //!
-//! Replaces the modeled adaptation factors (`fac_1_put_ad`, `fac_2_put_ad`) feeding the
-//! 16x10 wastegate precontrol setpoint map `ip_fac_bpa_sp[0..1]` in
-//! `CHRG_Turbocharger_turbine_control` with direct engine speed (`n`) and boost pressure
-//! upstream of throttle setpoint (`put_sp`) lookups:
-//! - Axis 1 (`ldp_fac_1_ip_fac_bpa_sp`, 16 pts): `T::read_engine_speed_n()`
-//! - Axis 2 (`ldp_fac_2_ip_fac_bpa_sp`, 10 pts): `T::read_put_sp()`
+//! ## How the Hook Works (`CHRG_Turbocharger_turbine_control`)
+//!
+//! Right before evaluating the 16x10 wastegate precontrol setpoint map `ip_fac_bpa_sp[0..1]`,
+//! stock ASW calls a shared 1D axis-search helper (`SRV_AXIS_LOOKUP_U16`, e.g. `0x80085526`
+//! on `SC800S50`) twice—once for the X-axis and once for the Y-axis—followed immediately by
+//! the 2D bilinear map lookup helper (`0x80085B20` on `SC800S50`):
+//!
+//! ```text
+//! Stock ECU flow (e.g. SC800S50):
+//!   0x80194B80: call 0x80085526(ldp_fac_1_ip_fac_bpa_sp, &x_dist, fac_1_put_ad)  <-- hooked by scoom_swg_axis1
+//!   0x80194B94: call 0x80085526(ldp_fac_2_ip_fac_bpa_sp, &y_dist, fac_2_put_ad)  <-- hooked by scoom_swg_axis2
+//!   0x80194BB4: call 0x80085B20(ip_fac_bpa_sp[vvl], &x_dist, &y_dist)            <-- untouched 2D interpolation
+//! ```
+//!
+//! We do **not** patch `0x80085526` itself (hundreds of unrelated ECU maps call it). Instead,
+//! we replace only those two 4-byte `call` instructions (see `patch.<target>.json`) so they
+//! detour into `scoom_swg_axis1` and `scoom_swg_axis2` in `CODE_CAVE`:
+//! - **Axis 1 (`ldp_fac_1_ip_fac_bpa_sp`, 16 pts)**: when `SWG_CAL.enable != 0`, replaces
+//!   `fac_1_put_ad` (`d4`) with clamped engine speed `n` (`T::read_engine_speed_n()`).
+//! - **Axis 2 (`ldp_fac_2_ip_fac_bpa_sp`, 10 pts)**: when `SWG_CAL.enable != 0`, replaces
+//!   `fac_2_put_ad` (`d4`) with clamped boost setpoint `put_sp` (`T::read_put_sp()`).
+//! - When `SWG_CAL.enable == 0`, both hooks forward the original stock `d4` value unchanged.
+//!
+//! ## Multi-Target Abstraction
 //!
 //! All RAM and stock ASW helper addresses are resolved at compile time through
 //! `simos18::signals::{EngineSignals, AxisLookupAsw}` on `simos18::targets::ActiveTarget`,
