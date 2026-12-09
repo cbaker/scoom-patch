@@ -13,4 +13,5 @@
 pub mod cal;
 pub mod memory;
 pub mod mmio;
+pub mod signals;
 pub mod targets;

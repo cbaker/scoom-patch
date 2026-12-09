@@ -28,7 +28,7 @@ SECTIONS
     .text : ALIGN(4)
     {
         __code_cave_start = .;
-        *(.text.scoom_*)
+        KEEP(*(.text.scoom_*))
         *(.text .text.*)
         . = ALIGN(4);
         *(.rodata .rodata.*)

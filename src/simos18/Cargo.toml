@@ -7,3 +7,11 @@ license.workspace = true
 [lib]
 name = "simos18"
 path = "src/lib.rs"
+
+[lints]
+workspace = true
+
+[features]
+default = ["target-s50"]
+target-s50 = []
+target-a05 = []

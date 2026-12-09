@@ -129,7 +129,11 @@ pub fn simos18_addr_to_file_offset(addr: u32) -> Result<u32, String> {
 }
 
 /// Encode a TriCore TC1791 32-bit `call`, `j`, or `ptr32` hook.
-pub fn encode_tricore_hook(kind: &str, pc: u32, target: u32) -> Result<(HunkKind, [u8; 4]), String> {
+pub fn encode_tricore_hook(
+    kind: &str,
+    pc: u32,
+    target: u32,
+) -> Result<(HunkKind, [u8; 4]), String> {
     if kind == "ptr32" {
         return Ok((HunkKind::HookPtr32, target.to_le_bytes()));
     }
@@ -140,7 +144,7 @@ pub fn encode_tricore_hook(kind: &str, pc: u32, target: u32) -> Result<(HunkKind
         _ => {
             return Err(format!(
                 "unsupported hook kind '{kind}' (expected 'call', 'j', or 'ptr32')"
-            ))
+            ));
         }
     };
 
@@ -245,7 +249,9 @@ impl StpPatch {
 
         let version = read_u16_le(data, 0x08);
         if version != STP_VERSION {
-            return Err(format!("unsupported .stp version {version} (expected {STP_VERSION})"));
+            return Err(format!(
+                "unsupported .stp version {version} (expected {STP_VERSION})"
+            ));
         }
         let flags = read_u16_le(data, 0x0A);
         let target_size = read_u32_le(data, 0x0C);

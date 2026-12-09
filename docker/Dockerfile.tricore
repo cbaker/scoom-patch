@@ -17,27 +17,33 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     cmake \
     curl \
     git \
-    llvm-18 \
-    llvm-18-dev \
+    gnupg \
+    libzstd-dev \
     ninja-build \
     python3 \
     xz-utils \
     zlib1g-dev \
+    && curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o /etc/apt/trusted.gpg.d/apt.llvm.org.asc \
+    && echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-22 main" > /etc/apt/sources.list.d/llvm22.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends llvm-22 llvm-22-dev \
     && rm -rf /var/lib/apt/lists/*
 
-# 1. Build JuliaHubOSS/llvm-cbe against LLVM 18
-RUN git clone --depth 1 https://github.com/JuliaHubOSS/llvm-cbe.git /tmp/llvm-cbe \
+# 1. Build JuliaHubOSS/llvm-cbe against LLVM 22 (compatible with rustc 1.93+ LLVM 21/22 bitcode)
+ARG LLVM_CBE_COMMIT="a13fcf3b27079f4989902594b7c72f81f75c5357"
+RUN git clone https://github.com/JuliaHubOSS/llvm-cbe.git /tmp/llvm-cbe \
+    && git -C /tmp/llvm-cbe checkout "${LLVM_CBE_COMMIT}" \
     && cmake -S /tmp/llvm-cbe -B /tmp/llvm-cbe/build -G Ninja \
-        -DLLVM_DIR=/usr/lib/llvm-18/lib/cmake/llvm \
+        -DLLVM_DIR=/usr/lib/llvm-22/lib/cmake/llvm \
         -DCMAKE_BUILD_TYPE=Release \
     && ninja -C /tmp/llvm-cbe/build llvm-cbe \
     && cp /tmp/llvm-cbe/build/tools/llvm-cbe/llvm-cbe /usr/local/bin/llvm-cbe \
     && rm -rf /tmp/llvm-cbe
 
-# 2. Install prebuilt open-source TriCore GCC toolchain (tricore-elf-gcc, ld, objcopy, objdump, nm)
-ARG TRICORE_TOOLCHAIN_URL="https://github.com/NoMore201/tricore-gcc-toolchain/releases/latest/download/tricore-elf-gcc-linux-x86_64.tar.xz"
+# 2. Install prebuilt open-source TriCore GCC 13.4.1 toolchain (tricore-elf-gcc, ld, objcopy, objdump, nm)
+ARG TRICORE_TOOLCHAIN_URL="https://github.com/NoMore201/tricore-gcc-toolchain/releases/download/13.4.1/tricore-gcc-13.4.1-linux.tar.gz"
 RUN mkdir -p /opt/tricore \
-    && curl -fsSL "${TRICORE_TOOLCHAIN_URL}" | tar -xJ --strip-components=1 -C /opt/tricore
+    && curl -fsSL "${TRICORE_TOOLCHAIN_URL}" | tar -xz --strip-components=1 -C /opt/tricore
 
 ENV PATH="/opt/tricore/bin:${PATH}"
 

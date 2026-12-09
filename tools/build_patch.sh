@@ -51,6 +51,12 @@ if [[ ! -d "${PATCH_DIR}" ]]; then
 fi
 
 MANIFEST="${PATCH_DIR}/patch.json"
+if [[ -n "${ECU_TARGET}" && -f "${PATCH_DIR}/patch.${ECU_TARGET}.json" ]]; then
+    MANIFEST="${PATCH_DIR}/patch.${ECU_TARGET}.json"
+elif [[ -z "${ECU_TARGET}" && ! -f "${MANIFEST}" && -f "${PATCH_DIR}/patch.s50.json" ]]; then
+    MANIFEST="${PATCH_DIR}/patch.s50.json"
+fi
+
 if [[ -z "${LINKER_SCRIPT}" ]]; then
     if [[ -n "${ECU_TARGET}" ]]; then
         LINKER_SCRIPT="${REPO_ROOT}/tricore/simos18_${ECU_TARGET}.ld"
@@ -61,6 +67,11 @@ if [[ -z "${LINKER_SCRIPT}" ]]; then
         fi
     fi
     LINKER_SCRIPT="${LINKER_SCRIPT:-${REPO_ROOT}/tricore/simos18_s50.ld}"
+fi
+
+CARGO_FEATURE_ARGS=()
+if [[ -n "${ECU_TARGET}" ]] && grep -q "target-${ECU_TARGET}" "${PATCH_DIR}/Cargo.toml" 2>/dev/null; then
+    CARGO_FEATURE_ARGS=(--no-default-features --features "target-${ECU_TARGET}")
 fi
 
 run_tricore_tool() {
@@ -79,7 +90,7 @@ run_tricore_tool() {
     fi
 }
 
-echo "=== [1/4] Rust (#![no_std]) -> LLVM Bitcode (${RUST_TARGET}) ==="
+echo "=== [1/4] Rust (#![no_std]) -> LLVM Bitcode (${RUST_TARGET}${ECU_TARGET:+, target-${ECU_TARGET}}) ==="
 (
     cd "${REPO_ROOT}"
     cargo rustc \
@@ -87,6 +98,7 @@ echo "=== [1/4] Rust (#![no_std]) -> LLVM Bitcode (${RUST_TARGET}) ==="
         --lib \
         --target "${RUST_TARGET}" \
         --release \
+        ${CARGO_FEATURE_ARGS[@]+"${CARGO_FEATURE_ARGS[@]}"} \
         -- --emit=llvm-bc
 )
 
@@ -107,17 +119,41 @@ fi
 
 echo "=== [2/4] LLVM Bitcode -> C (llvm-cbe) ==="
 CBE_FILE_REL="build/${PATCH_NAME}/${PATCH_NAME}.cbe.c"
+LL_FILE_REL="build/${PATCH_NAME}/${PATCH_NAME}.ll"
 BC_FILE_REL="build/${PATCH_NAME}/${PATCH_NAME}.bc"
 run_tricore_tool llvm-cbe "${BC_FILE_REL}" -o "${CBE_FILE_REL}"
+run_tricore_tool sh -c "(command -v llvm-dis-22 || command -v llvm-dis) >/dev/null && \$(command -v llvm-dis-22 || command -v llvm-dis) '${BC_FILE_REL}' -o '${LL_FILE_REL}' || true"
 
-# Strip hosted <stdlib.h>/<alloca.h> includes if llvm-cbe emitted them;
-# tricore/cbe_compat.h supplies freestanding replacements.
-python3 - "${REPO_ROOT}/${CBE_FILE_REL}" <<'PY'
+# 1. Strip hosted <stdlib.h>/<alloca.h>/<math.h> includes if llvm-cbe emitted them;
+#    tricore/cbe_compat.h supplies freestanding replacements.
+# 2. Re-attach ELF section attributes (`#[unsafe(link_section = "...")]`) that llvm-cbe drops.
+python3 - "${REPO_ROOT}/${CBE_FILE_REL}" "${REPO_ROOT}/${LL_FILE_REL}" <<'PY'
 import pathlib, re, sys
-p = pathlib.Path(sys.argv[1])
-src = p.read_text(encoding="utf-8", errors="replace")
+cbe_path = pathlib.Path(sys.argv[1])
+ll_path = pathlib.Path(sys.argv[2])
+src = cbe_path.read_text(encoding="utf-8", errors="replace")
 src = re.sub(r'^\s*#\s*include\s*<(?:stdlib|alloca|math)\.h>\s*$', '/* stripped hosted header for freestanding TC1791 */', src, flags=re.M)
-p.write_text(src, encoding="utf-8")
+
+if ll_path.is_file():
+    ll_src = ll_path.read_text(encoding="utf-8", errors="replace")
+    # Match globals like: @SWG_CAL = ... section ".cal_cave"
+    for sym, sec in re.findall(r'^@([A-Za-z_][A-Za-z0-9_$]*)\s*=.*?\bsection\s+"([^"]+)"', ll_src, flags=re.M):
+        if sym.startswith("llvm.") or sec.startswith("llvm."):
+            continue
+        sec_attr = f'__attribute__((section("{sec}")))'
+        def_attr = f'__attribute__((section("{sec}"), used))'
+        src = re.sub(
+            rf'\b({re.escape(sym)})\b(\s*(?:__POSTFIXALIGN__\([^)]*\))?\s*;)',
+            rf'{sec_attr} \1\2',
+            src,
+        )
+        src = re.sub(
+            rf'\b({re.escape(sym)})\b(\s*(?:__POSTFIXALIGN__\([^)]*\))?\s*=)',
+            rf'{def_attr} \1\2',
+            src,
+        )
+
+cbe_path.write_text(src, encoding="utf-8")
 PY
 echo "Transpiled C: ${REPO_ROOT}/${CBE_FILE_REL}"
 
@@ -132,6 +168,7 @@ LD_REL="${LINKER_SCRIPT#${REPO_ROOT}/}"
 
 run_tricore_tool tricore-elf-gcc \
     -mcpu=tc1791 \
+    -std=gnu11 \
     -Os \
     -ffreestanding \
     -nostdlib \
@@ -172,7 +209,7 @@ if [[ -f "${MANIFEST}" ]]; then
         cd "${REPO_ROOT}"
         cargo run --release -p stp -- pack \
             "${MANIFEST}" \
-            "${STOCK_ARGS[@]}" \
+            ${STOCK_ARGS[@]+"${STOCK_ARGS[@]}"} \
             --code-bin "${OUT_DIR}/code_cave.bin" \
             --cal-bin "${OUT_DIR}/cal_cave.bin" \
             --symbols "${OUT_DIR}/${PATCH_NAME}.sym" \

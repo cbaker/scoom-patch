@@ -43,15 +43,15 @@ pub fn parse_u32_auto(s: &str) -> Result<u32, String> {
 }
 
 pub fn parse_nm_symbols(path: &Path) -> Result<HashMap<String, u32>, String> {
-    let text =
-        std::fs::read_to_string(path).map_err(|e| format!("failed to read {}: {e}", path.display()))?;
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
     let mut map = HashMap::new();
     for line in text.lines() {
         let parts: Vec<&str> = line.split_whitespace().collect();
-        if parts.len() >= 3 {
-            if let Ok(addr) = u32::from_str_radix(parts[0], 16) {
-                map.insert(parts[2].to_string(), addr);
-            }
+        if parts.len() >= 3
+            && let Ok(addr) = u32::from_str_radix(parts[0], 16)
+        {
+            map.insert(parts[2].to_string(), addr);
         }
     }
     Ok(map)
@@ -134,7 +134,10 @@ impl<'a> JsonParser<'a> {
             Some(b'f') => self.expect_lit("false").map(|_| JsonVal::Bool(false)),
             Some(b'n') => self.expect_lit("null").map(|_| JsonVal::Null),
             Some(c) if c == b'-' || c.is_ascii_digit() => self.parse_num(),
-            other => Err(format!("unexpected JSON token at {}: {:?}", self.pos, other)),
+            other => Err(format!(
+                "unexpected JSON token at {}: {:?}",
+                self.pos, other
+            )),
         }
     }
 
@@ -194,7 +197,9 @@ impl<'a> JsonParser<'a> {
             }
         }
         let s = std::str::from_utf8(&self.bytes[start..self.pos]).map_err(|e| e.to_string())?;
-        let n = s.parse::<f64>().map_err(|e| format!("invalid JSON number '{s}': {e}"))?;
+        let n = s
+            .parse::<f64>()
+            .map_err(|e| format!("invalid JSON number '{s}': {e}"))?;
         Ok(JsonVal::Num(n))
     }
 
@@ -279,7 +284,9 @@ pub fn load_manifest(path: &Path) -> Result<PatchManifest, String> {
     let sw_id = obj
         .get("sw_id")
         .and_then(JsonVal::as_str)
-        .ok_or_else(|| "manifest missing required 'sw_id' (e.g. \"SC800S50\" or \"SCGA050\")".to_string())?
+        .ok_or_else(|| {
+            "manifest missing required 'sw_id' (e.g. \"SC800S50\" or \"SCGA050\")".to_string()
+        })?
         .to_string();
     let stock = obj
         .get("stock")
