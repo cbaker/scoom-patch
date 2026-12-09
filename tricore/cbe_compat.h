@@ -6,7 +6,9 @@
 
 #include <stdint.h>
 #include <stddef.h>
-#include <stdbool.h>
+/* Note: <stdbool.h> is intentionally omitted because llvm-cbe emits its own
+ * `typedef unsigned char bool;` under C99/C11 (`-std=gnu11`).
+ */
 
 /* llvm-cbe occasionally emits __builtin_alloca or expects alloca() */
 #ifndef alloca

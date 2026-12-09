@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "src/simos18",
+    "src/patches/swg",
     "tools/stp",
 ]
 
@@ -9,6 +10,9 @@ members = [
 edition = "2024"
 license = "MIT"
 authors = ["scoom-patch contributors"]
+
+[workspace.lints.clippy]
+missing_safety_doc = "allow"
 
 # Embedded / code-cave release profile used when emitting LLVM bitcode for
 # Rust-to-C transpilation -> TriCore TC1791 compilation.

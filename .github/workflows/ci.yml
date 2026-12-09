@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust-and-tools:
+    name: Rust & Tooling Checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: riscv32i-unknown-none-elf
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Lint workspace (Clippy)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run host unit tests
+        run: cargo test --workspace
+
+      - name: "Check #![no_std] bare-metal targets (S50 & A05)"
+        run: |
+          cargo check -p simos18 --target riscv32i-unknown-none-elf --release
+          cargo check -p simos18 --target riscv32i-unknown-none-elf --release --no-default-features --features target-a05
+          ./tools/build_patch.sh swg --stage=bc --target=s50
+
+      - name: Validate shell & Python tooling and tracked .stp patches
+        run: |
+          bash -n tools/build_patch.sh ghidra/bootstrap.sh
+          OUT="$(cargo run --release -p stp -- inspect patches/swg.stp --stock firmware/stock/5G0906259L__0002.bin)"
+          echo "${OUT}"
+          grep -q "Stock Check: OK" <<<"${OUT}"
+          cargo run --release -p stp -- inject patches/swg.stp --stock firmware/stock/5G0906259L__0002.bin -o /tmp/swg_patched.bin
+
+  tricore-pipeline:
+    name: TriCore Patch Pipeline (llvm-cbe + tricore-elf-gcc)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: riscv32i-unknown-none-elf
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build TriCore toolchain image (cached)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile.tricore
+          platforms: linux/amd64
+          tags: scoom-patch-tricore:latest
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build & pack swg patch end-to-end (S50)
+        run: |
+          ./tools/build_patch.sh swg --stage=stp --target=s50 --docker
+          OUT="$(cargo run --release -p stp -- inspect patches/swg.stp --stock firmware/stock/5G0906259L__0002.bin)"
+          echo "${OUT}"
+          grep -q "Stock Check: OK" <<<"${OUT}"

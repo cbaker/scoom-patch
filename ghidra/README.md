@@ -10,7 +10,7 @@ Run from anywhere in the repo:
 ./ghidra/bootstrap.sh
 ```
 
-This creates (or overwrites) `ghidra/scoom-patch.gpr` (gitignored), imports `firmware/stock/5G0906259L__0002.bin` as `tricore:LE:32:default` at `0x80000000`, runs `ghidra/scripts/SetupSimos18MemoryMap.java` as a pre-analysis script, and runs full auto-analysis.
+This creates (or overwrites) `ghidra/scoom-patch.gpr` (gitignored), imports `firmware/stock/5G0906259L__0002.bin` as `tricore:LE:32:default` at `0x80000000`, runs `ghidra/scripts/SetupSimos18MemoryMap.java` as a pre-analysis script, runs full auto-analysis, and applies all version-controlled S50 labels/bookmarks via `ghidra/scripts/ApplySimos18S50Symbols.java`.
 
 You can override the Ghidra path or target binary if needed:
 
@@ -38,3 +38,13 @@ GHIDRA_INSTALL_DIR=/path/to/ghidra_X.Y.Z_PUBLIC ./ghidra/bootstrap.sh [path/to/f
 1. Launch Ghidra and open `ghidra/scoom-patch.gpr`.
 2. Double-click `5G0906259L__0002.bin` to open it in CodeBrowser.
 3. With the GhidraMCP plugin enabled in CodeBrowser, MCP tools can inspect functions, decompilation, xrefs, and rename symbols directly.
+
+## Inspecting Custom `.stp` Patches in Ghidra
+
+Import any built Scoom Patch (`.stp`) into `/patched/` with full symbol labeling (`scoom_*` functions, `CAL_CAVE` structs) and hunk bookmarks:
+
+```bash
+./ghidra/bootstrap.sh patches/swg.stp
+```
+
+This injects `patches/swg.stp` into `build/swg/swg.bin`, imports it into `ghidra/scoom-patch.gpr -> /patched/swg.bin`, runs `ApplySimos18S50Symbols.java`, and runs `AnnotateStpPatch.java` (automatically attaching `build/swg/swg.sym` if present).

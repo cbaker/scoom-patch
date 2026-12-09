@@ -8,3 +8,6 @@ description = "Scoom Patch (.stp) packer, inspector, and Simos 18 firmware injec
 [[bin]]
 name = "stp"
 path = "src/main.rs"
+
+[lints]
+workspace = true

@@ -1,0 +1,28 @@
+{
+  "name": "swg_s50",
+  "sw_id": "SC800S50",
+  "stock": "firmware/stock/5G0906259L__0002.bin",
+  "linker_script": "tricore/simos18_s50.ld",
+  "code_cave": {
+    "address": "0x80131100",
+    "max_size": "0x0000E900"
+  },
+  "cal_cave": {
+    "address": "0x8087CB10",
+    "max_size": "0x00002EF0"
+  },
+  "hooks": [
+    {
+      "enabled": true,
+      "address": "0x80194B80",
+      "kind": "call",
+      "target_symbol": "scoom_swg_axis1"
+    },
+    {
+      "enabled": true,
+      "address": "0x80194B94",
+      "kind": "call",
+      "target_symbol": "scoom_swg_axis2"
+    }
+  ]
+}

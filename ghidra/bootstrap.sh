@@ -6,8 +6,11 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 PROJECT_DIR="${SCRIPT_DIR}"
 PROJECT_NAME="${GHIDRA_PROJECT_NAME:-scoom-patch}"
-FIRMWARE_BIN="${1:-${REPO_ROOT}/firmware/stock/5G0906259L__0002.bin}"
 PROCESSOR="${GHIDRA_PROCESSOR:-tricore:LE:32:default}"
+DEFAULT_STOCK="${REPO_ROOT}/firmware/stock/5G0906259L__0002.bin"
+
+INPUT_FILE="${1:-${DEFAULT_STOCK}}"
+STOCK_BIN="${2:-${DEFAULT_STOCK}}"
 
 find_analyze_headless() {
     if [[ -n "${GHIDRA_INSTALL_DIR:-}" && -x "${GHIDRA_INSTALL_DIR}/support/analyzeHeadless" ]]; then
@@ -46,8 +49,8 @@ if [[ -z "${ANALYZE_HEADLESS}" ]]; then
     exit 1
 fi
 
-if [[ ! -f "${FIRMWARE_BIN}" ]]; then
-    echo "Error: firmware binary not found: ${FIRMWARE_BIN}" >&2
+if [[ ! -f "${INPUT_FILE}" ]]; then
+    echo "Error: input file not found: ${INPUT_FILE}" >&2
     exit 1
 fi
 
@@ -65,19 +68,48 @@ if [[ -z "${JAVA_HOME:-}" ]]; then
     done
 fi
 
+TARGET_PROJECT="${PROJECT_NAME}"
+POST_ARGS=(-postScript ApplySimos18S50Symbols.java)
+
+if [[ "${INPUT_FILE}" == *.stp ]]; then
+    PATCH_STP="$(cd "$(dirname "${INPUT_FILE}")" && pwd)/$(basename "${INPUT_FILE}")"
+    PATCH_STEM="$(basename "${PATCH_STP}" .stp)"
+    FIRMWARE_BIN="${REPO_ROOT}/build/${PATCH_STEM}/${PATCH_STEM}.bin"
+    SYM_FILE="${REPO_ROOT}/build/${PATCH_STEM}/${PATCH_STEM}.sym"
+    TARGET_PROJECT="${PROJECT_NAME}/patched"
+    if [[ -f "${SYM_FILE}" ]]; then
+        POST_ARGS+=(-postScript AnnotateStpPatch.java "${PATCH_STP}" "${SYM_FILE}")
+    else
+        POST_ARGS+=(-postScript AnnotateStpPatch.java "${PATCH_STP}")
+    fi
+
+    (
+        cd "${REPO_ROOT}"
+        cargo run --release -p stp -- inject "${PATCH_STP}" --stock "${STOCK_BIN}" -o "${FIRMWARE_BIN}"
+    )
+else
+    FIRMWARE_BIN="${INPUT_FILE}"
+fi
+
 echo "Using analyzeHeadless: ${ANALYZE_HEADLESS}"
-echo "Project:               ${PROJECT_DIR}/${PROJECT_NAME}.gpr"
+echo "Project:               ${PROJECT_DIR}/${TARGET_PROJECT}"
 echo "Firmware:              ${FIRMWARE_BIN}"
 echo "Processor:             ${PROCESSOR}"
 
-"${ANALYZE_HEADLESS}" "${PROJECT_DIR}" "${PROJECT_NAME}" \
+"${ANALYZE_HEADLESS}" "${PROJECT_DIR}" "${TARGET_PROJECT}" \
     -import "${FIRMWARE_BIN}" \
     -overwrite \
     -processor "${PROCESSOR}" \
     -loader BinaryLoader \
     -loader-baseAddr 0x80000000 \
     -scriptPath "${SCRIPT_DIR}/scripts" \
-    -preScript SetupSimos18MemoryMap.java
+    -preScript SetupSimos18MemoryMap.java \
+    ${POST_ARGS[@]+"${POST_ARGS[@]}"}
 
 echo ""
-echo "Done! Open ${PROJECT_DIR}/${PROJECT_NAME}.gpr in Ghidra."
+if [[ "${INPUT_FILE}" == *.stp ]]; then
+    echo "Done! Open ${PROJECT_DIR}/${PROJECT_NAME}.gpr -> /patched/${PATCH_STEM}.bin in Ghidra."
+    echo "Check Window -> Bookmarks (categories 'Simos18: S50' and 'STP: ...') to jump to symbols and hunks."
+else
+    echo "Done! Open ${PROJECT_DIR}/${PROJECT_NAME}.gpr in Ghidra."
+fi

@@ -17,10 +17,10 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use format::{
-    encode_tricore_hook, file_offset_to_simos18_addr, simos18_addr_to_file_offset, HunkKind,
-    StpHunk, StpPatch, STP_VERSION,
+    HunkKind, STP_VERSION, StpHunk, StpPatch, encode_tricore_hook, file_offset_to_simos18_addr,
+    simos18_addr_to_file_offset,
 };
-use manifest::{load_manifest, parse_nm_symbols, CaveSpec};
+use manifest::{CaveSpec, load_manifest, parse_nm_symbols};
 
 const DEFAULT_STOCK: &str = "firmware/stock/5G0906259L__0002.bin";
 
@@ -74,8 +74,7 @@ fn add_cave_hunk(
     if !path.is_file() {
         return Ok(());
     }
-    let payload =
-        fs::read(path).map_err(|e| format!("failed to read {}: {e}", path.display()))?;
+    let payload = fs::read(path).map_err(|e| format!("failed to read {}: {e}", path.display()))?;
     if payload.is_empty() {
         return Ok(());
     }
@@ -383,7 +382,11 @@ fn cmd_inspect(args: &[String]) -> Result<(), String> {
         patch.target_size, patch.target_size
     );
     println!("CRC32:       0x{:08x} (OK)", patch.payload_crc32);
-    println!("Hunks:       {} ({} bytes total)", patch.hunks.len(), total_bytes);
+    println!(
+        "Hunks:       {} ({} bytes total)",
+        patch.hunks.len(),
+        total_bytes
+    );
 
     let check_stock = stock_path.or_else(|| {
         let default = PathBuf::from(DEFAULT_STOCK);
@@ -584,7 +587,7 @@ mod tests {
         assert_eq!(decoded.name, "unit_test_patch");
         assert_eq!(decoded.hunks.len(), 2);
 
-        inject_patches_into_buffer(&mut firmware, &[decoded.clone()], false).unwrap();
+        inject_patches_into_buffer(&mut firmware, std::slice::from_ref(&decoded), false).unwrap();
         assert_eq!(&firmware[0x09_60d0..0x09_60d4], &[0x6d, 0x04, 0x4f, 0xe2]);
         assert_eq!(&firmware[0x13_1100..0x13_1108], &[1, 2, 3, 4, 5, 6, 7, 8]);
 

@@ -40,16 +40,15 @@ cargo run --release -p stp -- create build/modified.bin --stock <file>.bin --nam
 
 ## Authoring Rules for Patch Crates (`src/patches/<name>`)
 
-- Add new patch crates to workspace `members` in root `Cargo.toml`.
+- Add new patch crates to workspace `members` in root `Cargo.toml` and forward target features (`default = ["target-s50"]`, `target-s50 = ["simos18/target-s50"]`, `target-a05 = ["simos18/target-a05"]`).
 - Keep target code strictly `#![no_std]` (`#![cfg_attr(target_os = "none", no_std)]`), zero heap, panic-free.
-- Import box-code addresses from `simos18::targets::<target>` (e.g. `s50`, `a05`).
+- **Abstract RAM & ASW calls**: Program against `simos18::signals` capability traits (`EngineSignals`, `TurbineSignals`, `AxisLookupAsw`, `RoRamVar<T>`, `RwRamVar<T>`) and `simos18::targets::ActiveTarget` instead of hardcoding `targets::s50` in patch crates, so building for `a05` or another ASW only requires `TARGET=<id>`.
 - Use `#[repr(C)]`, fixed-width types (`u8`/`u16`/`u32`/`i16`/`i32`/`f32`), and `#[unsafe(no_mangle)] pub extern "C"` for hook entry points so symbols survive into `.sym`.
-- Use `simos18::mmio` volatile helpers for ECU RAM/SFR access so `tricore-elf-gcc` preserves width and ordering.
 - Linker sections (`tricore/simos18_<target>.ld`, created from `tricore/simos18_template.ld`):
-  - `.text` / `.rodata` -> `CODE_CAVE`
-  - `#[unsafe(link_section = ".cal_cave")]` -> `CAL_CAVE`
+  - `.text` / `.rodata` -> `CODE_CAVE` (`KEEP(*(.text.scoom_*))`)
+  - `#[cfg_attr(target_os = "none", unsafe(link_section = ".cal_cave"))]` -> `CAL_CAVE`
   - `.patch_ram` / `.bss` -> `NOLOAD` scratch RAM (no initialized `.data`—there is no C startup copy routine).
-- Include `src/patches/<name>/patch.json` with required `"sw_id"` (e.g. `"SC800S50"`, `"SCGA050"`), optional `"stock"` and `"linker_script"`, caves, and hooks.
+- Include per-target `src/patches/<name>/patch.<target>.json` (e.g. `patch.s50.json`, `patch.a05.json`, or `patch.json` fallback) with required `"sw_id"` (e.g. `"SC800S50"`, `"SCGA050"`), optional `"stock"` and `"linker_script"`, caves, and hooks.
 
 ## Verification
 
