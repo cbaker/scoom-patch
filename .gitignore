@@ -1,0 +1,17 @@
+# macOS
+.DS_Store
+._*
+
+# Ghidra project binaries & locks (keep scripts/notes tracked)
+*.rep/
+*.gpr
+*.gpr.bak
+*.lock
+*.lock~
+
+# Build / scratch outputs
+build/
+out/
+*.o
+*.elf
+*.tmp
