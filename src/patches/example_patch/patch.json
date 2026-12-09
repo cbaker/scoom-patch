@@ -1,0 +1,22 @@
+{
+  "name": "example_patch",
+  "sw_id": "SC800S50",
+  "description": "Template #![no_std] Rust -> C -> TriCore patch manifest for 5G0906259L__0002",
+  "code_cave": {
+    "address": "0x80131100",
+    "max_size": "0x0000e900"
+  },
+  "cal_cave": {
+    "address": "0x8087cb10",
+    "max_size": "0x00002ef0"
+  },
+  "hooks": [
+    {
+      "comment": "Example disabled hook; enable and set real Ghidra-verified hook site when ready.",
+      "enabled": false,
+      "address": "0x80056240",
+      "kind": "call",
+      "target_symbol": "scoom_example_limit"
+    }
+  ]
+}

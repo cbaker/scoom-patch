@@ -9,9 +9,19 @@
 *.lock
 *.lock~
 
+# Python
+__pycache__/
+*.pyc
+
 # Build / scratch outputs
 build/
 out/
+target/
 *.o
 *.elf
+*.bc
+*.cbe.c
+*.map
+*.sym
+*.disasm
 *.tmp

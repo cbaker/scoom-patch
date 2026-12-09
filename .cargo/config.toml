@@ -1,0 +1,12 @@
+# Cargo configuration for scoom-patch.
+#
+# Note: We intentionally do NOT set `build.target` globally so that
+# `cargo test` runs unit tests natively on the host (macOS / Linux).
+# Cross-building for LLVM bitcode -> C -> TriCore is driven by `tools/build_patch.sh`
+# or the aliases below.
+
+[alias]
+# Emit single-module 32-bit LE LLVM bitcode suitable for llvm-cbe -> tricore-elf-gcc
+bc = "rustc --target riscv32i-unknown-none-elf --release -- --emit=llvm-bc"
+check-ecu = "check --target riscv32i-unknown-none-elf --release"
+test-host = "test --workspace"

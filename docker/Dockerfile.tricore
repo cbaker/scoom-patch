@@ -1,0 +1,45 @@
+# Reproducible container with `llvm-cbe` (LLVM Bitcode -> C) and `tricore-elf-gcc`
+# (Infineon TriCore TC1791 cross-compiler) for macOS Apple Silicon & Linux hosts.
+#
+# Build once:
+#   docker build --platform linux/amd64 -f docker/Dockerfile.tricore -t scoom-patch-tricore:latest .
+#
+# Then run:
+#   ./tools/build_patch.sh example_patch --docker
+
+FROM ubuntu:24.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    ca-certificates \
+    cmake \
+    curl \
+    git \
+    llvm-18 \
+    llvm-18-dev \
+    ninja-build \
+    python3 \
+    xz-utils \
+    zlib1g-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# 1. Build JuliaHubOSS/llvm-cbe against LLVM 18
+RUN git clone --depth 1 https://github.com/JuliaHubOSS/llvm-cbe.git /tmp/llvm-cbe \
+    && cmake -S /tmp/llvm-cbe -B /tmp/llvm-cbe/build -G Ninja \
+        -DLLVM_DIR=/usr/lib/llvm-18/lib/cmake/llvm \
+        -DCMAKE_BUILD_TYPE=Release \
+    && ninja -C /tmp/llvm-cbe/build llvm-cbe \
+    && cp /tmp/llvm-cbe/build/tools/llvm-cbe/llvm-cbe /usr/local/bin/llvm-cbe \
+    && rm -rf /tmp/llvm-cbe
+
+# 2. Install prebuilt open-source TriCore GCC toolchain (tricore-elf-gcc, ld, objcopy, objdump, nm)
+ARG TRICORE_TOOLCHAIN_URL="https://github.com/NoMore201/tricore-gcc-toolchain/releases/latest/download/tricore-elf-gcc-linux-x86_64.tar.xz"
+RUN mkdir -p /opt/tricore \
+    && curl -fsSL "${TRICORE_TOOLCHAIN_URL}" | tar -xJ --strip-components=1 -C /opt/tricore
+
+ENV PATH="/opt/tricore/bin:${PATH}"
+
+WORKDIR /work
+CMD ["/bin/bash"]

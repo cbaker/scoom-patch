@@ -1,0 +1,23 @@
+[workspace]
+resolver = "2"
+members = [
+    "src/simos18",
+    "src/patches/example_patch",
+    "tools/stp",
+]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+authors = ["scoom-patch contributors"]
+
+# Embedded / code-cave release profile used when emitting LLVM bitcode for
+# Rust-to-C transpilation -> TriCore TC1791 compilation.
+[profile.release]
+opt-level = "s"        # Optimize for small code-cave footprint without hurting branch clarity
+lto = "fat"            # Merge crate + core into a single LLVM bitcode module
+codegen-units = 1      # Single codegen unit -> single .bc file for llvm-cbe
+panic = "abort"        # No unwinding tables in bare-metal ECU flash
+overflow-checks = false
+debug = false
+strip = false          # Keep extern "C" symbol names for TriCore linker & hook resolution
