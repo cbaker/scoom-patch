@@ -7,7 +7,7 @@ A clean-room reverse-engineering and custom-patch workspace for **Continental Si
 - `firmware/stock/` — Unmodified stock ECU binaries (3 MiB or 4 MiB flat TC1791 dumps, e.g. `5G0906259L__0002.bin`) used as Ghidra baselines and patch targets.
 - `reference/` — Optional user-supplied OEM `.a2l` files for reverse-engineering (not tracked in git).
 - `ghidra/` — Reproducible Ghidra project setup (`bootstrap.sh`), TC1791 memory map (`SetupSimos18MemoryMap.java`), and `.stp` annotation script (`AnnotateStpPatch.java`).
-- `src/simos18/` — `#![no_std]` Rust support crate (TC1791 memory map, volatile MMIO helpers, panic-free calibration math/interpolation, and per-box-code definitions under `src/targets/` such as `s50` and `ga05`).
+- `src/simos18/` — `#![no_std]` Rust support crate (TC1791 memory map, volatile MMIO helpers, panic-free calibration math/interpolation, and per-box-code definitions under `src/targets/` such as `s50` and `a05`).
 - `src/patches/` — Custom `#![no_std]` Rust patch crates + `patch.json` manifests.
 - `tricore/` — Per-target TC1791 linker scripts (`simos18_s50.ld`, `simos18_template.ld`), freestanding `llvm-cbe` compatibility header (`cbe_compat.h`), and TriCore C/asm intrinsics (`tricore_intrinsics.c`).
 - `docker/` — Reproducible container (`Dockerfile.tricore`) bundling `llvm-cbe` and `tricore-elf-gcc` for macOS Apple Silicon and Linux.
@@ -50,7 +50,7 @@ make docker-image
 
 # 4. Run full Rust -> C -> TriCore ELF -> .stp + patched .bin build
 make patch PATCH=my_patch TARGET=s50
-# (or TARGET=ga05 STOCK=firmware/stock/<ga05>.bin)
+# (or TARGET=a05 STOCK=firmware/stock/<a05>.bin)
 ```
 
 ## Scoom Patch (`.stp`) Injector CLI (`tools/stp`)

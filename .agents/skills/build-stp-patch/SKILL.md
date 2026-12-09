@@ -22,8 +22,8 @@ make test                                              # Host unit tests (cargo 
 make docker-image                                      # One-time build of llvm-cbe + tricore-elf-gcc image
 make bc PATCH=<name>                                   # Stage 1 only: local Rust -> LLVM bitcode
 make c PATCH=<name>                                    # Stage 1-2: -> transpiled C
-make elf PATCH=<name> [TARGET=s50|ga05]                # Stage 1-3: -> TC1791 ELF, .sym, .disasm, cave .bins
-make patch PATCH=<name> [TARGET=s50|ga05] [STOCK=...]  # Stage 1-4: -> patches/<name>.stp + build/<name>/<name>.bin
+make elf PATCH=<name> [TARGET=s50|a05]                # Stage 1-3: -> TC1791 ELF, .sym, .disasm, cave .bins
+make patch PATCH=<name> [TARGET=s50|a05] [STOCK=...]  # Stage 1-4: -> patches/<name>.stp + build/<name>/<name>.bin
 ```
 
 `./tools/build_patch.sh <name> [--stage=bc|c|elf|stp] [--target=<id>] [--ld=<path>] [--stock=<path>] [--docker|--local]` auto-uses Docker (`scoom-patch-tricore:latest`) if `tricore-elf-gcc` is not installed locally, and can also read `"linker_script"` and `"stock"` from `src/patches/<name>/patch.json`.
@@ -42,7 +42,7 @@ cargo run --release -p stp -- create build/modified.bin --stock <file>.bin --nam
 
 - Add new patch crates to workspace `members` in root `Cargo.toml`.
 - Keep target code strictly `#![no_std]` (`#![cfg_attr(target_os = "none", no_std)]`), zero heap, panic-free.
-- Import box-code addresses from `simos18::targets::<target>` (e.g. `s50`, `ga05`).
+- Import box-code addresses from `simos18::targets::<target>` (e.g. `s50`, `a05`).
 - Use `#[repr(C)]`, fixed-width types (`u8`/`u16`/`u32`/`i16`/`i32`/`f32`), and `#[unsafe(no_mangle)] pub extern "C"` for hook entry points so symbols survive into `.sym`.
 - Use `simos18::mmio` volatile helpers for ECU RAM/SFR access so `tricore-elf-gcc` preserves width and ordering.
 - Linker sections (`tricore/simos18_<target>.ld`, created from `tricore/simos18_template.ld`):

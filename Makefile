@@ -15,7 +15,7 @@ help:
 	@echo "  make c PATCH=<name>    Transpile Rust patch -> LLVM bitcode -> C (llvm-cbe)"
 	@echo "  make elf PATCH=<name>  Compile transpiled C -> TriCore TC1791 ELF"
 	@echo "  make patch PATCH=<name> Full Rust -> C -> TriCore -> .stp + patched .bin"
-	@echo "                         (optional: TARGET=s50|ga05 STOCK=firmware/stock/<file>.bin)"
+	@echo "                         (optional: TARGET=s50|a05 STOCK=firmware/stock/<file>.bin)"
 	@echo "  make docker-image      Build the llvm-cbe + tricore-elf-gcc Docker image"
 	@echo "  make clean             Remove build/ and target/ artifacts"
 

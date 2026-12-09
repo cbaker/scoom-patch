@@ -14,9 +14,9 @@ Clean-room reverse-engineering and `#![no_std]` Rust custom-patching workspace f
 
 - `firmware/stock/` — Unmodified stock ECU binaries (3 MiB or 4 MiB flat TC1791 dumps, e.g. `5G0906259L__0002.bin`).
 - `reference/` — Reverse-engineering references:
-  - `SC8S5031_C_OEM.a2l` (58 MiB, Simos 18.1 S50) and `SCGA0531_C_OEM.a2l` (67 MiB, Simos 18.10 GA05).
+  - `SC8S5031_C_OEM.a2l` (58 MiB, Simos 18.1 S50) and `SCGA0531_C_OEM.a2l` (67 MiB, Simos 18.10 A05).
 - `ghidra/` — Reproducible Ghidra project (`scoom-patch.gpr`, gitignored), `bootstrap.sh`, and Java scripts (`SetupSimos18MemoryMap.java`, `AnnotateStpPatch.java`).
-- `src/simos18/` — Shared `#![no_std]` Rust crate: TC1791 hardware map (`memory.rs`), volatile `mmio`, calibration math (`cal.rs`), and per-box-code definitions under `src/targets/` (`s50.rs`, `ga05.rs`, ...).
+- `src/simos18/` — Shared `#![no_std]` Rust crate: TC1791 hardware map (`memory.rs`), volatile `mmio`, calibration math (`cal.rs`), and per-box-code definitions under `src/targets/` (`s50.rs`, `a05.rs`, ...).
 - `src/patches/<name>/` — Custom `#![no_std]` Rust patch crates + `patch.json` manifests.
 - `tricore/` — Per-target TC1791 linker scripts (`simos18_s50.ld`, `simos18_template.ld`), freestanding `cbe_compat.h`, and `tricore_intrinsics.c`.
 - `docker/Dockerfile.tricore` — Container bundling `llvm-cbe` and `tricore-elf-gcc` (`scoom-patch-tricore:latest`).
@@ -36,7 +36,7 @@ All Simos 18 / 18.10 TC1791 binaries share the same physical flash/RAM mapping (
 
 Software partitions differ by generation (see `src/simos18/src/targets/`):
 - **Simos 18.1 (`s50` / `SC800S50`)**: `CBOOT` at `0x8001C000`, `ASW` at `0x80040000` & `0x80140000`, `CAL` at `0x80800000` (`EPK` `0xA0800008`).
-- **Simos 18.10 (`ga05` / `SCGA050`)**: `ASW` at `0x80020000` & `0x80100000`, `CBOOT` moved to `0x80800000`, `CAL` at `0x80820000` (`EPK` `0xA0820008`).
+- **Simos 18.10 (`a05` / `SCGA050`)**: `ASW` at `0x80020000` & `0x80100000`, `CBOOT` moved to `0x80800000`, `CAL` at `0x80820000` (`EPK` `0xA0820008`).
 
 ## Tool Selector (What to Use for What)
 

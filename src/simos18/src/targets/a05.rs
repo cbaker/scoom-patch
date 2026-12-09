@@ -32,7 +32,7 @@ pub mod partitions {
     pub const CAL_SIZE: usize = 0x000A_0000;
 }
 
-/// Verified zero-filled flash caves (populate after inspecting a stock SCGA05 binary).
+/// Verified zero-filled flash caves (populate after inspecting a stock A05 binary).
 pub mod caves {
     // Example:
     // pub const CODE_CAVE_PRIMARY_ADDR: usize = 0x801F_xxxx;

@@ -1,6 +1,6 @@
 /* Template linker script for Continental Simos 18 / 18.10 (Infineon TriCore TC1791).
  *
- * Copy to `tricore/simos18_<target>.ld` (e.g. `simos18_ga05.ld`) and fill in
+ * Copy to `tricore/simos18_<target>.ld` (e.g. `simos18_a05.ld`) and fill in
  * verified zero-filled flash cave addresses and scratch RAM from Ghidra before
  * building a patch for a live ECU.
  *
