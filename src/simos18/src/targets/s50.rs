@@ -69,8 +69,6 @@ pub mod cal {
 pub mod ram {
     /// ASW Small Data Area base pointer (`a0`).
     pub const SDA_A0_BASE: usize = 0xD001_8000;
-    /// `lv_state_vvl_tcha` (`u8`, bit 0) — Valve lift state for turbocharger model.
-    pub const LV_STATE_VVL_TCHA_ADDR: usize = 0xD000_0B93;
     /// `fac_1_put_ad` (`u16`) — First parameter for turbine precontrol and adaptation.
     pub const FAC_1_PUT_AD_ADDR: usize = 0xD001_1E04;
     /// `fac_2_put_ad` (`u16`) — Second parameter for turbine precontrol and adaptation.
