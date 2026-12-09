@@ -38,7 +38,7 @@ jobs:
       - name: Run host unit tests
         run: cargo test --workspace
 
-      - name: Check #![no_std] bare-metal targets (S50 & A05)
+      - name: "Check #![no_std] bare-metal targets (S50 & A05)"
         run: |
           cargo check -p simos18 --target riscv32i-unknown-none-elf --release
           cargo check -p simos18 --target riscv32i-unknown-none-elf --release --no-default-features --features target-a05

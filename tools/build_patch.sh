@@ -90,27 +90,26 @@ run_tricore_tool() {
     fi
 }
 
+BC_FILE="${OUT_DIR}/${PATCH_NAME}.bc"
+rm -f "${BC_FILE}"
+
 echo "=== [1/4] Rust (#![no_std]) -> LLVM Bitcode (${RUST_TARGET}${ECU_TARGET:+, target-${ECU_TARGET}}) ==="
 (
     cd "${REPO_ROOT}"
+    cargo clean -p "${PATCH_NAME}" --target "${RUST_TARGET}" --release >/dev/null 2>&1 || true
     cargo rustc \
         -p "${PATCH_NAME}" \
         --lib \
         --target "${RUST_TARGET}" \
         --release \
         ${CARGO_FEATURE_ARGS[@]+"${CARGO_FEATURE_ARGS[@]}"} \
-        -- --emit=llvm-bc
+        -- --emit=llvm-bc="${BC_FILE}"
 )
 
-# Find the newest .bc file emitted for this crate
-BC_SRC="$(ls -t "${REPO_ROOT}/target/${RUST_TARGET}/release/deps/${PATCH_NAME}"*.bc 2>/dev/null | head -n 1 || true)"
-if [[ -z "${BC_SRC}" || ! -f "${BC_SRC}" ]]; then
-    echo "Error: could not locate emitted LLVM bitcode for '${PATCH_NAME}'." >&2
+if [[ ! -f "${BC_FILE}" ]]; then
+    echo "Error: could not locate emitted LLVM bitcode at '${BC_FILE}'." >&2
     exit 1
 fi
-
-BC_FILE="${OUT_DIR}/${PATCH_NAME}.bc"
-cp "${BC_SRC}" "${BC_FILE}"
 echo "Emitted bitcode: ${BC_FILE} ($(wc -c < "${BC_FILE}" | tr -d ' ') bytes)"
 
 if [[ "${STAGE}" == "bc" ]]; then
