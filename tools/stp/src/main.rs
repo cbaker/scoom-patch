@@ -37,7 +37,7 @@ USAGE:
 
     stp inspect <patch.stp> [--stock <stock.bin>]
 
-    stp create <modified.bin> [--stock <stock.bin>] --name <name> [--sw-id <SC800S50>] -o <out.stp>
+    stp create <modified.bin> [--stock <stock.bin>] --name <name> --sw-id <id> -o <out.stp>
 "
     );
 }
@@ -124,7 +124,7 @@ fn cmd_pack(args: &[String]) -> Result<(), String> {
     let mut code_bin: Option<PathBuf> = None;
     let mut cal_bin: Option<PathBuf> = None;
     let mut sym_path: Option<PathBuf> = None;
-    let mut stock_path = PathBuf::from(DEFAULT_STOCK);
+    let mut stock_path: Option<PathBuf> = None;
     let mut out_stp: Option<PathBuf> = None;
     let mut out_bin: Option<PathBuf> = None;
     let mut force = false;
@@ -135,7 +135,7 @@ fn cmd_pack(args: &[String]) -> Result<(), String> {
             "--code-bin" => code_bin = Some(PathBuf::from(next_arg(args, &mut i, "--code-bin")?)),
             "--cal-bin" => cal_bin = Some(PathBuf::from(next_arg(args, &mut i, "--cal-bin")?)),
             "--symbols" => sym_path = Some(PathBuf::from(next_arg(args, &mut i, "--symbols")?)),
-            "--stock" => stock_path = PathBuf::from(next_arg(args, &mut i, "--stock")?),
+            "--stock" => stock_path = Some(PathBuf::from(next_arg(args, &mut i, "--stock")?)),
             "-o" | "--out-stp" => {
                 out_stp = Some(PathBuf::from(next_arg(args, &mut i, "-o/--out-stp")?))
             }
@@ -152,6 +152,9 @@ fn cmd_pack(args: &[String]) -> Result<(), String> {
     let manifest_path = manifest_path.ok_or("pack requires <patch.json>")?;
     let out_stp = out_stp.ok_or("pack requires -o <out.stp>")?;
     let manifest = load_manifest(&manifest_path)?;
+    let stock_path = stock_path
+        .or_else(|| manifest.stock.as_deref().map(PathBuf::from))
+        .unwrap_or_else(|| PathBuf::from(DEFAULT_STOCK));
     let stock = fs::read(&stock_path)
         .map_err(|e| format!("failed to read stock {}: {e}", stock_path.display()))?;
 
@@ -294,14 +297,14 @@ fn inject_patches_into_buffer(
 
 fn cmd_inject(args: &[String]) -> Result<(), String> {
     let mut patch_paths: Vec<PathBuf> = Vec::new();
-    let mut stock_path = PathBuf::from(DEFAULT_STOCK);
+    let mut stock_path: Option<PathBuf> = None;
     let mut out_bin: Option<PathBuf> = None;
     let mut force = false;
 
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
-            "--stock" => stock_path = PathBuf::from(next_arg(args, &mut i, "--stock")?),
+            "--stock" => stock_path = Some(PathBuf::from(next_arg(args, &mut i, "--stock")?)),
             "-o" | "--out" => out_bin = Some(PathBuf::from(next_arg(args, &mut i, "-o/--out")?)),
             "--force" => force = true,
             arg if !arg.starts_with('-') => patch_paths.push(PathBuf::from(arg)),
@@ -314,6 +317,7 @@ fn cmd_inject(args: &[String]) -> Result<(), String> {
         return Err("inject requires at least one <patch.stp>".into());
     }
     let out_bin = out_bin.ok_or("inject requires -o <out.bin>")?;
+    let stock_path = stock_path.unwrap_or_else(|| PathBuf::from(DEFAULT_STOCK));
 
     let mut firmware = fs::read(&stock_path)
         .map_err(|e| format!("failed to read stock {}: {e}", stock_path.display()))?;
@@ -351,12 +355,12 @@ fn cmd_inject(args: &[String]) -> Result<(), String> {
 
 fn cmd_inspect(args: &[String]) -> Result<(), String> {
     let mut patch_path: Option<PathBuf> = None;
-    let mut stock_path = PathBuf::from(DEFAULT_STOCK);
+    let mut stock_path: Option<PathBuf> = None;
 
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
-            "--stock" => stock_path = PathBuf::from(next_arg(args, &mut i, "--stock")?),
+            "--stock" => stock_path = Some(PathBuf::from(next_arg(args, &mut i, "--stock")?)),
             arg if !arg.starts_with('-') && patch_path.is_none() => {
                 patch_path = Some(PathBuf::from(arg))
             }
@@ -381,8 +385,13 @@ fn cmd_inspect(args: &[String]) -> Result<(), String> {
     println!("CRC32:       0x{:08x} (OK)", patch.payload_crc32);
     println!("Hunks:       {} ({} bytes total)", patch.hunks.len(), total_bytes);
 
-    if stock_path.is_file() {
-        let stock = fs::read(&stock_path).map_err(|e| e.to_string())?;
+    let check_stock = stock_path.or_else(|| {
+        let default = PathBuf::from(DEFAULT_STOCK);
+        (patch.sw_id == "SC800S50" && default.is_file()).then_some(default)
+    });
+    if let Some(stock_path) = check_stock {
+        let stock = fs::read(&stock_path)
+            .map_err(|e| format!("failed to read stock {}: {e}", stock_path.display()))?;
         let mismatches = patch.verify_stock(&stock)?;
         if mismatches.is_empty() {
             println!("Stock Check: OK (all hunks match {})", stock_path.display());
@@ -416,18 +425,18 @@ fn cmd_inspect(args: &[String]) -> Result<(), String> {
 
 fn cmd_create(args: &[String]) -> Result<(), String> {
     let mut modified_path: Option<PathBuf> = None;
-    let mut stock_path = PathBuf::from(DEFAULT_STOCK);
+    let mut stock_path: Option<PathBuf> = None;
     let mut out_stp: Option<PathBuf> = None;
     let mut name = String::from("custom_patch");
-    let mut sw_id = String::from("SC800S50");
+    let mut sw_id: Option<String> = None;
 
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
-            "--stock" => stock_path = PathBuf::from(next_arg(args, &mut i, "--stock")?),
+            "--stock" => stock_path = Some(PathBuf::from(next_arg(args, &mut i, "--stock")?)),
             "-o" | "--out" => out_stp = Some(PathBuf::from(next_arg(args, &mut i, "-o/--out")?)),
             "--name" => name = next_arg(args, &mut i, "--name")?,
-            "--sw-id" => sw_id = next_arg(args, &mut i, "--sw-id")?,
+            "--sw-id" => sw_id = Some(next_arg(args, &mut i, "--sw-id")?),
             arg if !arg.starts_with('-') && modified_path.is_none() => {
                 modified_path = Some(PathBuf::from(arg))
             }
@@ -438,6 +447,8 @@ fn cmd_create(args: &[String]) -> Result<(), String> {
 
     let modified_path = modified_path.ok_or("create requires <modified.bin>")?;
     let out_stp = out_stp.ok_or("create requires -o <out.stp>")?;
+    let sw_id = sw_id.ok_or("create requires --sw-id <id> (e.g. SC800S50, SCGA050)")?;
+    let stock_path = stock_path.unwrap_or_else(|| PathBuf::from(DEFAULT_STOCK));
     let stock = fs::read(&stock_path)
         .map_err(|e| format!("failed to read stock {}: {e}", stock_path.display()))?;
     let modified = fs::read(&modified_path)

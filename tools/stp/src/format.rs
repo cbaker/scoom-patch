@@ -26,8 +26,10 @@ pub const STP_HEADER_SIZE: usize = 72;
 
 pub const PFLASH0_BASE: u32 = 0x8000_0000;
 pub const PFLASH0_SIZE: u32 = 0x0020_0000;
+pub const PFLASH0_UNCACHED: u32 = 0xA000_0000;
 pub const PFLASH1_BASE: u32 = 0x8080_0000;
 pub const PFLASH1_SIZE: u32 = 0x0020_0000;
+pub const PFLASH1_UNCACHED: u32 = 0xA080_0000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -113,11 +115,15 @@ pub fn file_offset_to_simos18_addr(offset: u32) -> Result<(u32, &'static str), S
 pub fn simos18_addr_to_file_offset(addr: u32) -> Result<u32, String> {
     if (PFLASH0_BASE..PFLASH0_BASE + PFLASH0_SIZE).contains(&addr) {
         Ok(addr - PFLASH0_BASE)
+    } else if (PFLASH0_UNCACHED..PFLASH0_UNCACHED + PFLASH0_SIZE).contains(&addr) {
+        Ok(addr - PFLASH0_UNCACHED)
     } else if (PFLASH1_BASE..PFLASH1_BASE + PFLASH1_SIZE).contains(&addr) {
         Ok(PFLASH0_SIZE + (addr - PFLASH1_BASE))
+    } else if (PFLASH1_UNCACHED..PFLASH1_UNCACHED + PFLASH1_SIZE).contains(&addr) {
+        Ok(PFLASH0_SIZE + (addr - PFLASH1_UNCACHED))
     } else {
         Err(format!(
-            "address 0x{addr:08x} is outside cached PFLASH0/PFLASH1"
+            "address 0x{addr:08x} is outside Simos 18 PFLASH0/PFLASH1 (cached or uncached)"
         ))
     }
 }

@@ -8,7 +8,7 @@
 #   4. ELF + patch.json -> Scoom Patch .stp + patched .bin [Rust `stp` CLI]
 #
 # Usage:
-#   ./tools/build_patch.sh <patch_crate> [--stage=bc|c|elf|stp] [--docker]
+#   ./tools/build_patch.sh <patch_crate> [--stage=bc|c|elf|stp] [--target=<id>] [--ld=<path>] [--stock=<path>] [--docker|--local]
 
 set -euo pipefail
 
@@ -22,14 +22,18 @@ STAGE="stp"
 USE_DOCKER="${SCOOM_USE_DOCKER:-auto}"
 DOCKER_IMAGE="${SCOOM_DOCKER_IMAGE:-scoom-patch-tricore:latest}"
 RUST_TARGET="riscv32i-unknown-none-elf"
-LINKER_SCRIPT="${REPO_ROOT}/tricore/simos18_s50.ld"
+ECU_TARGET=""
+LINKER_SCRIPT=""
+STOCK_BIN=""
 
 for arg in "$@"; do
     case "$arg" in
-        --stage=*) STAGE="${arg#*=}" ;;
-        --docker)  USE_DOCKER="yes" ;;
-        --local)   USE_DOCKER="no" ;;
-        --ld=*)    LINKER_SCRIPT="${arg#*=}" ;;
+        --stage=*)  STAGE="${arg#*=}" ;;
+        --target=*) ECU_TARGET="${arg#*=}" ;;
+        --docker)   USE_DOCKER="yes" ;;
+        --local)    USE_DOCKER="no" ;;
+        --ld=*)     LINKER_SCRIPT="${arg#*=}" ;;
+        --stock=*)  STOCK_BIN="${arg#*=}" ;;
         *)
             echo "Unknown option: $arg" >&2
             exit 1
@@ -44,6 +48,19 @@ mkdir -p "${OUT_DIR}"
 if [[ ! -d "${PATCH_DIR}" ]]; then
     echo "Error: patch crate directory not found: ${PATCH_DIR}" >&2
     exit 1
+fi
+
+MANIFEST="${PATCH_DIR}/patch.json"
+if [[ -z "${LINKER_SCRIPT}" ]]; then
+    if [[ -n "${ECU_TARGET}" ]]; then
+        LINKER_SCRIPT="${REPO_ROOT}/tricore/simos18_${ECU_TARGET}.ld"
+    elif [[ -f "${MANIFEST}" ]]; then
+        MANIFEST_LD="$(python3 -c 'import json, sys; d=json.load(open(sys.argv[1])); print(d.get("linker_script", ""))' "${MANIFEST}" 2>/dev/null || true)"
+        if [[ -n "${MANIFEST_LD}" ]]; then
+            LINKER_SCRIPT="${REPO_ROOT}/${MANIFEST_LD}"
+        fi
+    fi
+    LINKER_SCRIPT="${LINKER_SCRIPT:-${REPO_ROOT}/tricore/simos18_s50.ld}"
 fi
 
 run_tricore_tool() {
@@ -146,12 +163,16 @@ if [[ "${STAGE}" == "elf" ]]; then
 fi
 
 echo "=== [4/4] Pack Scoom Patch (.stp) & Inject Patched .bin ==="
-MANIFEST="${PATCH_DIR}/patch.json"
 if [[ -f "${MANIFEST}" ]]; then
+    STOCK_ARGS=()
+    if [[ -n "${STOCK_BIN}" ]]; then
+        STOCK_ARGS=(--stock "${STOCK_BIN}")
+    fi
     (
         cd "${REPO_ROOT}"
         cargo run --release -p stp -- pack \
             "${MANIFEST}" \
+            "${STOCK_ARGS[@]}" \
             --code-bin "${OUT_DIR}/code_cave.bin" \
             --cal-bin "${OUT_DIR}/cal_cave.bin" \
             --symbols "${OUT_DIR}/${PATCH_NAME}.sym" \

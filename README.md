@@ -1,14 +1,15 @@
 # scoom-patch
 
-A clean-room reverse-engineering and custom-patch workspace for **Continental Simos 18** ECUs (starting with `5G0906259L__0002`, `SC800S50` box code), set up to author custom patches in `#![no_std]` Rust, compile them for Infineon TriCore TC1791 via **Rust-to-C transpilation**, and inject `.stp` (**Scoom Patch**) files into firmware binaries using a native Rust CLI.
+A clean-room reverse-engineering and custom-patch workspace for **Continental Simos 18 & 18.10** ECUs (Infineon TriCore TC1791 — e.g. Simos 18.1 `SC800S50` / `5G0906259L__0002`, Simos 18.10 `SCGA050` / `SCGA0531`), set up to author custom patches in `#![no_std]` Rust, compile them for TC1791 via **Rust-to-C transpilation**, and inject `.stp` (**Scoom Patch**) files into firmware binaries using a native Rust CLI.
 
 ## Repository Layout
 
-- `firmware/stock/` — Unmodified stock ECU binary (`5G0906259L__0002.bin`) used as the Ghidra baseline and patch target.
+- `firmware/stock/` — Unmodified stock ECU binaries (3 MiB or 4 MiB flat TC1791 dumps, e.g. `5G0906259L__0002.bin`) used as Ghidra baselines and patch targets.
+- `reference/` — Optional user-supplied OEM `.a2l` files for reverse-engineering (not tracked in git).
 - `ghidra/` — Reproducible Ghidra project setup (`bootstrap.sh`), TC1791 memory map (`SetupSimos18MemoryMap.java`), and `.stp` annotation script (`AnnotateStpPatch.java`).
-- `src/simos18/` — `#![no_std]` Rust support crate (TC1791 memory map, verified S50 flash caves, volatile MMIO helpers, panic-free calibration math/interpolation, S50 address definitions).
-- `src/patches/` — Custom `#![no_std]` Rust patch crates (starting with `example_patch/` + `patch.json` manifest).
-- `tricore/` — Infineon TriCore TC1791 linker script (`simos18_s50.ld`), freestanding `llvm-cbe` compatibility header (`cbe_compat.h`), and TriCore C/asm intrinsics (`tricore_intrinsics.c`).
+- `src/simos18/` — `#![no_std]` Rust support crate (TC1791 memory map, volatile MMIO helpers, panic-free calibration math/interpolation, and per-box-code definitions under `src/targets/` such as `s50` and `ga05`).
+- `src/patches/` — Custom `#![no_std]` Rust patch crates + `patch.json` manifests.
+- `tricore/` — Per-target TC1791 linker scripts (`simos18_s50.ld`, `simos18_template.ld`), freestanding `llvm-cbe` compatibility header (`cbe_compat.h`), and TriCore C/asm intrinsics (`tricore_intrinsics.c`).
 - `docker/` — Reproducible container (`Dockerfile.tricore`) bundling `llvm-cbe` and `tricore-elf-gcc` for macOS Apple Silicon and Linux.
 - `tools/stp/` — Native Rust CLI (`stp`) to pack, inspect, and inject `.stp` patches into Simos 18 firmware binaries.
 - `tools/build_patch.sh` — End-to-end Rust -> LLVM bitcode -> C -> TriCore ELF -> `.stp` + patched `.bin` build script.
@@ -48,7 +49,8 @@ make bc PATCH=example_patch
 make docker-image
 
 # 4. Run full Rust -> C -> TriCore ELF -> .stp + patched .bin build
-make patch PATCH=example_patch
+make patch PATCH=my_patch TARGET=s50
+# (or TARGET=ga05 STOCK=firmware/stock/<ga05>.bin)
 ```
 
 ## Scoom Patch (`.stp`) Injector CLI (`tools/stp`)
@@ -63,8 +65,8 @@ cargo run --release -p stp -- inspect patches/example_patch.stp
 # Inject one or more .stp patches into stock firmware (checks stock bytes & hunk collisions)
 cargo run --release -p stp -- inject patches/example_patch.stp -o build/patched.bin
 
-# Create a .stp patch by diffing a modified 4 MiB binary against stock
-cargo run --release -p stp -- create build/custom.bin --name my_patch -o patches/my_patch.stp
+# Create a .stp patch by diffing a modified binary against stock
+cargo run --release -p stp -- create build/custom.bin --stock firmware/stock/<stock>.bin --name my_patch --sw-id SCGA050 -o patches/my_patch.stp
 ```
 
 ### Verified S50 (`5G0906259L__0002`) Flash Caves

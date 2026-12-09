@@ -22,6 +22,7 @@ pub struct HookSpec {
 pub struct PatchManifest {
     pub name: String,
     pub sw_id: String,
+    pub stock: Option<String>,
     pub code_cave: Option<CaveSpec>,
     pub cal_cave: Option<CaveSpec>,
     pub hooks: Vec<HookSpec>,
@@ -278,8 +279,12 @@ pub fn load_manifest(path: &Path) -> Result<PatchManifest, String> {
     let sw_id = obj
         .get("sw_id")
         .and_then(JsonVal::as_str)
-        .unwrap_or("SC800S50")
+        .ok_or_else(|| "manifest missing required 'sw_id' (e.g. \"SC800S50\" or \"SCGA050\")".to_string())?
         .to_string();
+    let stock = obj
+        .get("stock")
+        .and_then(JsonVal::as_str)
+        .map(str::to_string);
     let code_cave = parse_cave(obj, "code_cave")?;
     let cal_cave = parse_cave(obj, "cal_cave")?;
 
@@ -320,6 +325,7 @@ pub fn load_manifest(path: &Path) -> Result<PatchManifest, String> {
     Ok(PatchManifest {
         name,
         sw_id,
+        stock,
         code_cave,
         cal_cave,
         hooks,

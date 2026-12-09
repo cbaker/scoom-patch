@@ -1,4 +1,4 @@
-//! Core `#![no_std]` support library for Continental Simos 18 (Infineon TriCore TC1791)
+//! Core `#![no_std]` support library for Continental Simos 18 / 18.10 (Infineon TriCore TC1791)
 //! custom ECU patches written in Rust and transpiled to C for `tricore-elf-gcc`.
 //!
 //! Design constraints for clean Rust-to-C transpilation:
@@ -13,4 +13,4 @@
 pub mod cal;
 pub mod memory;
 pub mod mmio;
-pub mod s50;
+pub mod targets;

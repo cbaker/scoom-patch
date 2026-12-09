@@ -1,5 +1,9 @@
 PATCH ?= example_patch
+TARGET ?=
+STOCK ?=
 DOCKER_IMAGE ?= scoom-patch-tricore:latest
+
+BUILD_ARGS := $(if $(TARGET),--target=$(TARGET),) $(if $(STOCK),--stock=$(STOCK),)
 
 .PHONY: help test stp bc c elf patch docker-image clean
 
@@ -11,6 +15,7 @@ help:
 	@echo "  make c PATCH=<name>    Transpile Rust patch -> LLVM bitcode -> C (llvm-cbe)"
 	@echo "  make elf PATCH=<name>  Compile transpiled C -> TriCore TC1791 ELF"
 	@echo "  make patch PATCH=<name> Full Rust -> C -> TriCore -> .stp + patched .bin"
+	@echo "                         (optional: TARGET=s50|ga05 STOCK=firmware/stock/<file>.bin)"
 	@echo "  make docker-image      Build the llvm-cbe + tricore-elf-gcc Docker image"
 	@echo "  make clean             Remove build/ and target/ artifacts"
 
@@ -21,16 +26,16 @@ stp:
 	cargo build --release -p stp
 
 bc:
-	./tools/build_patch.sh $(PATCH) --stage=bc
+	./tools/build_patch.sh $(PATCH) --stage=bc $(BUILD_ARGS)
 
 c:
-	./tools/build_patch.sh $(PATCH) --stage=c
+	./tools/build_patch.sh $(PATCH) --stage=c $(BUILD_ARGS)
 
 elf:
-	./tools/build_patch.sh $(PATCH) --stage=elf
+	./tools/build_patch.sh $(PATCH) --stage=elf $(BUILD_ARGS)
 
 patch:
-	./tools/build_patch.sh $(PATCH) --stage=stp
+	./tools/build_patch.sh $(PATCH) --stage=stp $(BUILD_ARGS)
 
 docker-image:
 	docker build --platform linux/amd64 -f docker/Dockerfile.tricore -t $(DOCKER_IMAGE) .
