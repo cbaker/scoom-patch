@@ -150,8 +150,6 @@ pub trait EngineSignals {
     const ENGINE_SPEED_N: RoRamVar<u16>;
     /// `put_sp` (`u16`) — Pressure upstream of throttle setpoint (`prs_up_thr` control).
     const PUT_SP: RoRamVar<u16>;
-    /// `amp` (`u16`) — Ambient pressure (measured or adapted).
-    const AMP: RoRamVar<u16>;
 
     #[inline(always)]
     unsafe fn read_engine_speed_n() -> u16 {
@@ -161,29 +159,6 @@ pub trait EngineSignals {
     #[inline(always)]
     unsafe fn read_put_sp() -> u16 {
         unsafe { Self::PUT_SP.read() }
-    }
-
-    #[inline(always)]
-    unsafe fn read_amp() -> u16 {
-        unsafe { Self::AMP.read() }
-    }
-}
-
-/// Turbine / wastegate precontrol adaptation RAM signals (`CHRG_Turbocharger_turbine_control`).
-pub trait TurbineSignals: EngineSignals {
-    /// `fac_1_put_ad` (`u16`) — First parameter for turbine precontrol and adaptation.
-    const FAC_1_PUT_AD: RoRamVar<u16>;
-    /// `fac_2_put_ad` (`u16`) — Second parameter for turbine precontrol and adaptation.
-    const FAC_2_PUT_AD: RoRamVar<u16>;
-
-    #[inline(always)]
-    unsafe fn read_fac_1_put_ad() -> u16 {
-        unsafe { Self::FAC_1_PUT_AD.read() }
-    }
-
-    #[inline(always)]
-    unsafe fn read_fac_2_put_ad() -> u16 {
-        unsafe { Self::FAC_2_PUT_AD.read() }
     }
 }
 

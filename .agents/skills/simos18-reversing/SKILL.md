@@ -29,6 +29,6 @@ description: >-
 
 ## 3. Recording Verified Findings & Adding a New Variant
 
-- Add verified caves, RAM addresses, and hook sites under `src/simos18/src/targets/<target>.rs` (e.g. `s50.rs`, `a05.rs`) and export it from `targets/mod.rs`.
+- Add verified RAM addresses and ASW helpers needed by patches under `src/simos18/src/targets/<target>.rs` (e.g. `s50.rs`, `a05.rs`) and export it from `targets/mod.rs`; keep caves and hook sites in `tricore/simos18_<target>.ld` and per-patch `patch.<target>.json`.
 - Copy `tricore/simos18_template.ld` to `tricore/simos18_<target>.ld` with verified zero-filled `CODE_CAVE`, `CAL_CAVE`, and `PATCH_RAM`.
 - **Safety rule**: Never assume a flash cave or DSPR/LMU RAM range is free—always confirm zero-filled flash in the target binary and zero xrefs in Ghidra before writing to it.
