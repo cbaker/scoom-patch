@@ -1,9 +1,9 @@
 //! Box-code-specific Simos 18 / 18.10 target definitions and compile-time target selector.
 //!
-//! Each submodule isolates flash partitions, verified caves, RAM variables, and
-//! hook sites for a specific ECU software family. Patch crates should program
-//! against `ActiveTarget` and the traits in `crate::signals` rather than importing
-//! a single box-code module directly.
+//! Each submodule isolates verified RAM variables and ASW helper addresses for a
+//! specific ECU software family. Patch crates should program against `ActiveTarget`
+//! and the traits in `crate::signals` rather than importing a single box-code
+//! module directly.
 
 pub mod a05;
 pub mod s50;

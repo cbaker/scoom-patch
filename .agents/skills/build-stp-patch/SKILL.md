@@ -42,7 +42,7 @@ cargo run --release -p stp -- create build/modified.bin --stock <file>.bin --nam
 
 - Add new patch crates to workspace `members` in root `Cargo.toml` and forward target features (`default = ["target-s50"]`, `target-s50 = ["simos18/target-s50"]`, `target-a05 = ["simos18/target-a05"]`).
 - Keep target code strictly `#![no_std]` (`#![cfg_attr(target_os = "none", no_std)]`), zero heap, panic-free.
-- **Abstract RAM & ASW calls**: Program against `simos18::signals` capability traits (`EngineSignals`, `TurbineSignals`, `AxisLookupAsw`, `RoRamVar<T>`, `RwRamVar<T>`) and `simos18::targets::ActiveTarget` instead of hardcoding `targets::s50` in patch crates, so building for `a05` or another ASW only requires `TARGET=<id>`.
+- **Abstract RAM & ASW calls**: Program against `simos18::signals` capability traits (`EngineSignals`, `AxisLookupAsw`, `RoRamVar<T>`, `RwRamVar<T>`) and `simos18::targets::ActiveTarget` instead of hardcoding `targets::s50` in patch crates, so building for `a05` or another ASW only requires `TARGET=<id>`.
 - Use `#[repr(C)]`, fixed-width types (`u8`/`u16`/`u32`/`i16`/`i32`/`f32`), and `#[unsafe(no_mangle)] pub extern "C"` for hook entry points so symbols survive into `.sym`.
 - Linker sections (`tricore/simos18_<target>.ld`, created from `tricore/simos18_template.ld`):
   - `.text` / `.rodata` -> `CODE_CAVE` (`KEEP(*(.text.scoom_*))`)

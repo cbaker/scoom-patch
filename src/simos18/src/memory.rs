@@ -1,7 +1,7 @@
 //! Infineon TriCore TC1791 (Continental Simos 18 / 18.10) hardware memory map.
 //!
 //! Mirrors the Ghidra memory map in `ghidra/scripts/SetupSimos18MemoryMap.java`.
-//! Box-code-specific flash caves and partitions live under `crate::targets`.
+//! Box-code-specific RAM variables and ASW helpers live under `crate::targets`.
 
 /// Cached Program Flash Bank 0 (up to 2 MiB) — file offsets `0x000000..0x1FFFFF`.
 pub const PFLASH0_BASE: usize = 0x8000_0000;

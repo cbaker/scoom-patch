@@ -7,10 +7,6 @@
     "address": "0x80131100",
     "max_size": "0x0000E900"
   },
-  "cal_cave": {
-    "address": "0x8087CB10",
-    "max_size": "0x00002EF0"
-  },
   "hooks": [
     {
       "enabled": true,
