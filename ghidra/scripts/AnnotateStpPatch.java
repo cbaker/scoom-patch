@@ -1,6 +1,6 @@
-// Annotates every hunk of a Scoom Patch (.stp v1) file in the current Simos 18
-// Ghidra program with bookmarks, pre-comments, disassembly, and optional ELF
-// symbols from `build/<patch>/<patch>.sym` (`tricore-elf-nm -n`).
+// Annotates every hunk of a Scoom Patch (.stp v1 or v2) file in the current Simos 18
+// Ghidra program with bookmarks, pre-comments, disassembly, embedded .stp v2 symbols,
+// and optional ELF symbols from `build/<patch>/<patch>.sym` (`tricore-elf-nm -n`).
 //
 // Usage:
 //   - Headless: -postScript AnnotateStpPatch.java "/path/to/patch.stp" ["/path/to/patch.sym"]
@@ -108,11 +108,73 @@ public class AnnotateStpPatch extends GhidraScript {
         int labeledSyms = 0;
         if (symFile != null) {
             labeledSyms = applyNmSymbols(symFile, category);
+        } else if (version == 2 && pos + 4 <= data.length
+                && "STPR".equals(new String(data, pos, 4, StandardCharsets.US_ASCII))) {
+            labeledSyms = applyEmbeddedV2Symbols(data, buf, pos, category);
         }
 
         println(String.format(
-                "Annotated %d hunk(s) from %s (%s, disassembled %d code hunk(s), applied %d ELF symbol(s)).",
+                "Annotated %d hunk(s) from %s (%s, disassembled %d code hunk(s), applied %d symbol(s)).",
                 hunkCount, stpFile.getName(), swId, disassembledCaves, labeledSyms));
+    }
+
+    private int applyEmbeddedV2Symbols(byte[] data, ByteBuffer buf, int trailerPos, String category)
+            throws Exception {
+        int p = trailerPos + 4; // skip "STPR"
+        if (p + 28 > data.length) {
+            return 0;
+        }
+        long codeBase = Integer.toUnsignedLong(buf.getInt(p + 8));
+        long calBase = Integer.toUnsignedLong(buf.getInt(p + 20));
+        p += 24;
+
+        int relocCount = buf.getInt(p);
+        p += 4 + relocCount * 12;
+        if (p + 4 > data.length) {
+            return 0;
+        }
+
+        int symCount = buf.getInt(p);
+        p += 4;
+        int count = 0;
+        for (int i = 0; i < symCount; i++) {
+            if (p + 14 > data.length) {
+                break;
+            }
+            int secId = data[p] & 0xFF;
+            long secOff = Integer.toUnsignedLong(buf.getInt(p + 4));
+            int nameLen = Short.toUnsignedInt(buf.getShort(p + 12));
+            p += 14;
+            if (p + nameLen > data.length) {
+                break;
+            }
+            String symName = new String(data, p, nameLen, StandardCharsets.UTF_8);
+            p += nameLen;
+
+            long base = (secId == 0) ? codeBase : calBase;
+            if (base == 0) {
+                continue;
+            }
+            Address addr = toAddr(base + secOff);
+            if (secId == 0) {
+                if (currentProgram.getListing().getInstructionAt(addr) == null) {
+                    disassemble(addr);
+                }
+                Function fn = getFunctionAt(addr);
+                if (fn == null) {
+                    createFunction(addr, symName);
+                } else if (!fn.getName().equals(symName)) {
+                    fn.setName(symName, SourceType.USER_DEFINED);
+                }
+                createBookmark(addr, category, "Patch fn: " + symName);
+                count++;
+            } else {
+                ensureLabel(addr, symName);
+                createBookmark(addr, category, "Patch cal/data: " + symName);
+                count++;
+            }
+        }
+        return count;
     }
 
     private int applyNmSymbols(File symFile, String category) throws Exception {

@@ -11,9 +11,9 @@ A clean-room reverse-engineering and custom-patch workspace for **Continental Si
 - `ghidra/` — Reproducible Ghidra project setup (`bootstrap.sh`), TC1791 memory map (`SetupSimos18MemoryMap.java`), and `.stp` annotation script (`AnnotateStpPatch.java`).
 - `src/simos18/` — `#![no_std]` Rust support crate (TC1791 memory map, volatile MMIO helpers, panic-free calibration math/interpolation, and per-box-code definitions under `src/targets/` such as `s50` and `a05`).
 - `src/patches/` — Custom `#![no_std]` Rust patch crates + `patch.json` manifests.
-- `tricore/` — Per-target TC1791 linker scripts (`simos18_s50.ld`, `simos18_template.ld`), freestanding `llvm-cbe` compatibility header (`cbe_compat.h`), and TriCore C/asm intrinsics (`tricore_intrinsics.c`).
+- `tricore/` — Shared TC1791 linker section script (`simos18_sections.ld`, paired with `stp find-cave --emit-ld`), manual override scripts (`simos18_s50.ld`, `simos18_template.ld`), freestanding `llvm-cbe` compatibility header (`cbe_compat.h`), and TriCore C/asm intrinsics (`tricore_intrinsics.c`).
 - `docker/` — Reproducible container (`Dockerfile.tricore`) bundling `llvm-cbe` and `tricore-elf-gcc` for macOS Apple Silicon and Linux.
-- `tools/stp/` — Native Rust CLI (`stp`) to pack, inspect, and inject `.stp` patches into Simos 18 firmware binaries.
+- `tools/stp/` — Native Rust CLI (`stp`) to auto-discover safe flash caves (`find-cave`), pack relocatable `.stp` v2 patches (`pack`), inspect patches (`inspect`), and dynamically relocate/stack multiple patches into Simos 18 firmware binaries (`inject`).
 - `tools/build_patch.sh` — End-to-end Rust -> LLVM bitcode -> C -> TriCore ELF -> `.stp` + patched `.bin` build script.
 - `patches/` — Generated custom `.stp` patch files.
 
@@ -30,12 +30,13 @@ LLVM Bitcode (build/<name>/<name>.bc)
    │  llvm-cbe
    ▼
 Freestanding C (build/<name>/<name>.cbe.c)
-   │  tricore-elf-gcc -mcpu=tc1791 -Os -ffreestanding -nostdlib -T tricore/simos18_s50.ld
+   │  stp find-cave -> build/<name>/auto_caves.ld
+   │  tricore-elf-gcc -mcpu=tc1791 -Os -ffreestanding -nostdlib -T auto_caves.ld -Wl,--gc-sections,-q
    ▼
-TriCore TC1791 ELF + raw cave binaries (code_cave.bin, cal_cave.bin)
-   │  cargo run --release -p stp -- pack patch.json ...
+TriCore TC1791 ELF (with preserved .rela.text / .rela.cal_cave relocations)
+   │  cargo run --release -p stp -- pack patch.json --elf <name>.elf ...
    ▼
-Scoom Patch (patches/<name>.stp) + Patched ECU Binary (build/<name>/<name>.bin)
+Relocatable Scoom Patch (patches/<name>.stp v2) + Patched ECU Binary (build/<name>/<name>.bin)
 ```
 
 ### Quick Start
@@ -61,11 +62,14 @@ make patch PATCH=my_patch TARGET=s50
 # Build the Rust stp CLI
 make stp
 
-# Inspect a .stp patch and verify it against stock firmware
-cargo run --release -p stp -- inspect patches/example_patch.stp
+# Auto-discover safe ASW code caves and CAL caves in a stock binary
+cargo run --release -p stp -- find-cave --stock firmware/stock/5G0906259L__0002.bin --sw-id SC800S50
 
-# Inject one or more .stp patches into stock firmware (checks stock bytes & hunk collisions)
-cargo run --release -p stp -- inject patches/example_patch.stp -o build/patched.bin
+# Inspect a .stp patch and verify it against stock firmware
+cargo run --release -p stp -- inspect patches/swg.stp
+
+# Inject and dynamically relocate/stack multiple .stp patches into stock firmware
+cargo run --release -p stp -- inject patches/swg.stp -o build/patched.bin --emit-cal-map build/cal_map.json
 
 # Create a .stp patch by diffing a modified binary against stock
 cargo run --release -p stp -- create build/custom.bin --stock firmware/stock/<stock>.bin --name my_patch --sw-id SCGA050 -o patches/my_patch.stp
