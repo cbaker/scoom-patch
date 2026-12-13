@@ -3,10 +3,74 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-#[derive(Debug, Clone)]
-pub struct CaveSpec {
+use crate::cave::{DEFAULT_PATCH_RAM_LENGTH, DEFAULT_PATCH_RAM_ORIGIN};
+
+/// Cave placement policy in `patch.<target>.json`.
+///
+/// Omitting `code_cave` / `cal_cave` (or setting `"auto"`, or omitting `"address"`) enables
+/// automatic free-block discovery and `.stp` v2 dynamic relocation. Providing an explicit
+/// `"address"` pins that cave at both link time and inject time (useful for static TunerPro XDFs).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CavePolicy {
+    Auto {
+        min_size: Option<u32>,
+        align: Option<u32>,
+    },
+    Pinned {
+        address: u32,
+        max_size: Option<u32>,
+    },
+}
+
+impl Default for CavePolicy {
+    fn default() -> Self {
+        Self::Auto {
+            min_size: None,
+            align: None,
+        }
+    }
+}
+
+impl CavePolicy {
+    pub const fn is_pinned(self) -> bool {
+        matches!(self, Self::Pinned { .. })
+    }
+
+    pub const fn pinned_address(self) -> Option<u32> {
+        match self {
+            Self::Pinned { address, .. } => Some(address),
+            Self::Auto { .. } => None,
+        }
+    }
+
+    pub const fn max_size(self) -> Option<u32> {
+        match self {
+            Self::Pinned { max_size, .. } => max_size,
+            Self::Auto { .. } => None,
+        }
+    }
+
+    pub const fn align(self) -> Option<u32> {
+        match self {
+            Self::Auto { align, .. } => align,
+            Self::Pinned { .. } => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RamSpec {
     pub address: u32,
     pub max_size: u32,
+}
+
+impl Default for RamSpec {
+    fn default() -> Self {
+        Self {
+            address: DEFAULT_PATCH_RAM_ORIGIN,
+            max_size: DEFAULT_PATCH_RAM_LENGTH,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -23,8 +87,9 @@ pub struct PatchManifest {
     pub name: String,
     pub sw_id: String,
     pub stock: Option<String>,
-    pub code_cave: Option<CaveSpec>,
-    pub cal_cave: Option<CaveSpec>,
+    pub code_cave: CavePolicy,
+    pub cal_cave: CavePolicy,
+    pub patch_ram: RamSpec,
     pub hooks: Vec<HookSpec>,
 }
 
@@ -250,28 +315,62 @@ impl<'a> JsonParser<'a> {
     }
 }
 
-fn parse_cave(obj: &HashMap<String, JsonVal>, key: &str) -> Result<Option<CaveSpec>, String> {
+fn parse_cave_policy(obj: &HashMap<String, JsonVal>, key: &str) -> Result<CavePolicy, String> {
     let Some(val) = obj.get(key) else {
-        return Ok(None);
+        return Ok(CavePolicy::default());
+    };
+    match val {
+        JsonVal::Null => Ok(CavePolicy::default()),
+        JsonVal::Str(s) if s.eq_ignore_ascii_case("auto") => Ok(CavePolicy::default()),
+        JsonVal::Obj(m) => {
+            if let Some(addr_val) = m.get("address") {
+                if addr_val
+                    .as_str()
+                    .is_some_and(|s| s.eq_ignore_ascii_case("auto"))
+                {
+                    let min_size = m.get("min_size").map(JsonVal::as_u32).transpose()?;
+                    let align = m.get("align").map(JsonVal::as_u32).transpose()?;
+                    return Ok(CavePolicy::Auto { min_size, align });
+                }
+                let address = addr_val.as_u32()?;
+                let max_size = m.get("max_size").map(JsonVal::as_u32).transpose()?;
+                Ok(CavePolicy::Pinned { address, max_size })
+            } else {
+                let min_size = m.get("min_size").map(JsonVal::as_u32).transpose()?;
+                let align = m.get("align").map(JsonVal::as_u32).transpose()?;
+                Ok(CavePolicy::Auto { min_size, align })
+            }
+        }
+        _ => Err(format!("'{key}' must be \"auto\", null, or a JSON object")),
+    }
+}
+
+fn parse_ram_spec(obj: &HashMap<String, JsonVal>, key: &str) -> Result<RamSpec, String> {
+    let Some(val) = obj.get(key) else {
+        return Ok(RamSpec::default());
     };
     let m = val
         .as_obj()
         .ok_or_else(|| format!("'{key}' must be a JSON object"))?;
-    let address = m
-        .get("address")
-        .ok_or_else(|| format!("'{key}.address' missing"))?
-        .as_u32()?;
-    let max_size = m
-        .get("max_size")
-        .ok_or_else(|| format!("'{key}.max_size' missing"))?
-        .as_u32()?;
-    Ok(Some(CaveSpec { address, max_size }))
+    let address = match m.get("address") {
+        Some(v) => v.as_u32()?,
+        None => DEFAULT_PATCH_RAM_ORIGIN,
+    };
+    let max_size = match m.get("max_size") {
+        Some(v) => v.as_u32()?,
+        None => DEFAULT_PATCH_RAM_LENGTH,
+    };
+    Ok(RamSpec { address, max_size })
 }
 
 pub fn load_manifest(path: &Path) -> Result<PatchManifest, String> {
     let src = std::fs::read_to_string(path)
         .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
-    let root = JsonParser::new(&src).parse_val()?;
+    parse_manifest_str(&src)
+}
+
+pub fn parse_manifest_str(src: &str) -> Result<PatchManifest, String> {
+    let root = JsonParser::new(src).parse_val()?;
     let obj = root
         .as_obj()
         .ok_or_else(|| "manifest root must be a JSON object".to_string())?;
@@ -292,8 +391,9 @@ pub fn load_manifest(path: &Path) -> Result<PatchManifest, String> {
         .get("stock")
         .and_then(JsonVal::as_str)
         .map(str::to_string);
-    let code_cave = parse_cave(obj, "code_cave")?;
-    let cal_cave = parse_cave(obj, "cal_cave")?;
+    let code_cave = parse_cave_policy(obj, "code_cave")?;
+    let cal_cave = parse_cave_policy(obj, "cal_cave")?;
+    let patch_ram = parse_ram_spec(obj, "patch_ram")?;
 
     let mut hooks = Vec::new();
     if let Some(arr) = obj.get("hooks").and_then(JsonVal::as_arr) {
@@ -335,6 +435,38 @@ pub fn load_manifest(path: &Path) -> Result<PatchManifest, String> {
         stock,
         code_cave,
         cal_cave,
+        patch_ram,
         hooks,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn omitted_caves_default_to_auto_while_explicit_address_pins() {
+        let auto_json = r#"{
+            "name": "swg_s50",
+            "sw_id": "SC800S50",
+            "hooks": [
+                { "address": "0x80194B80", "kind": "call", "target_symbol": "scoom_swg_axis1" }
+            ]
+        }"#;
+        let m = parse_manifest_str(auto_json).unwrap();
+        assert!(!m.code_cave.is_pinned());
+        assert!(!m.cal_cave.is_pinned());
+        assert_eq!(m.hooks.len(), 1);
+
+        let pinned_json = r#"{
+            "name": "pinned_cal",
+            "sw_id": "SC800S50",
+            "code_cave": "auto",
+            "cal_cave": { "address": "0x8087D000", "max_size": "0x1000" }
+        }"#;
+        let m2 = parse_manifest_str(pinned_json).unwrap();
+        assert!(!m2.code_cave.is_pinned());
+        assert_eq!(m2.cal_cave.pinned_address(), Some(0x8087_D000));
+        assert_eq!(m2.cal_cave.max_size(), Some(0x1000));
+    }
 }

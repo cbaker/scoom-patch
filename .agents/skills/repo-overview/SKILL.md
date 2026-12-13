@@ -20,7 +20,8 @@ Clean-room reverse-engineering and `#![no_std]` Rust custom-patching workspace f
 - `src/patches/<name>/` — Custom `#![no_std]` Rust patch crates + `patch.json` manifests.
 - `tricore/` — Per-target TC1791 linker scripts (`simos18_s50.ld`, `simos18_template.ld`), freestanding `cbe_compat.h`, and `tricore_intrinsics.c`.
 - `docker/Dockerfile.tricore` — Container bundling `llvm-cbe` and `tricore-elf-gcc` (`scoom-patch-tricore:latest`).
-- `tools/` — Build & patching utilities (`build_patch.sh`, and Rust `stp` CLI in `tools/stp/`).
+- `src/stp/` — Native Rust `stp` CLI (`find-cave`, `pack`, `inspect`, `inject`, `check`, `remove`, `create`).
+- `tools/` — Build & patching utilities (`build_patch.sh`).
 - `patches/` — Output `.stp` (Scoom Patch) files.
 - `build/` — Gitignored intermediate/output build artifacts (`.bc`, `.cbe.c`, `.elf`, `.sym`, `.disasm`, `.bin`).
 

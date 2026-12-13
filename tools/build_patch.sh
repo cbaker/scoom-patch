@@ -4,11 +4,11 @@
 # Pipeline:
 #   1. Rust (#![no_std]) -> 32-bit LE LLVM Bitcode (.bc)  [local cargo/rustc]
 #   2. LLVM Bitcode (.bc) -> Freestanding C (.cbe.c)      [llvm-cbe (local or Docker)]
-#   3. Freestanding C -> TriCore TC1791 ELF (.elf)        [tricore-elf-gcc (local or Docker)]
-#   4. ELF + patch.json -> Scoom Patch .stp + patched .bin [Rust `stp` CLI]
+#   3. Auto-discover safe flash caves -> TriCore ELF      [stp find-cave + tricore-elf-gcc -Wl,-q]
+#   4. ELF + patch.json -> Relocatable .stp v2 + .bin     [Rust `stp` CLI]
 #
 # Usage:
-#   ./tools/build_patch.sh <patch_crate> [--stage=bc|c|elf|stp] [--target=<id>] [--ld=<path>] [--stock=<path>] [--docker|--local]
+#   ./tools/build_patch.sh <patch_crate> [--stage=bc|c|elf|stp] [--target=<id>] [--ld=<path>] [--stock=<path>] [--avoid=<patch.stp>] [--docker|--local]
 
 set -euo pipefail
 
@@ -25,6 +25,7 @@ RUST_TARGET="riscv32i-unknown-none-elf"
 ECU_TARGET=""
 LINKER_SCRIPT=""
 STOCK_BIN=""
+AVOID_ARGS=()
 
 for arg in "$@"; do
     case "$arg" in
@@ -34,6 +35,7 @@ for arg in "$@"; do
         --local)    USE_DOCKER="no" ;;
         --ld=*)     LINKER_SCRIPT="${arg#*=}" ;;
         --stock=*)  STOCK_BIN="${arg#*=}" ;;
+        --avoid=*)  AVOID_ARGS+=(--avoid "${arg#*=}") ;;
         *)
             echo "Unknown option: $arg" >&2
             exit 1
@@ -57,16 +59,11 @@ elif [[ -z "${ECU_TARGET}" && ! -f "${MANIFEST}" && -f "${PATCH_DIR}/patch.s50.j
     MANIFEST="${PATCH_DIR}/patch.s50.json"
 fi
 
-if [[ -z "${LINKER_SCRIPT}" ]]; then
-    if [[ -n "${ECU_TARGET}" ]]; then
-        LINKER_SCRIPT="${REPO_ROOT}/tricore/simos18_${ECU_TARGET}.ld"
-    elif [[ -f "${MANIFEST}" ]]; then
-        MANIFEST_LD="$(python3 -c 'import json, sys; d=json.load(open(sys.argv[1])); print(d.get("linker_script", ""))' "${MANIFEST}" 2>/dev/null || true)"
-        if [[ -n "${MANIFEST_LD}" ]]; then
-            LINKER_SCRIPT="${REPO_ROOT}/${MANIFEST_LD}"
-        fi
+if [[ -z "${LINKER_SCRIPT}" && -f "${MANIFEST}" ]]; then
+    MANIFEST_LD="$(python3 -c 'import json, sys; d=json.load(open(sys.argv[1])); print(d.get("linker_script", ""))' "${MANIFEST}" 2>/dev/null || true)"
+    if [[ -n "${MANIFEST_LD}" ]]; then
+        LINKER_SCRIPT="${REPO_ROOT}/${MANIFEST_LD}"
     fi
-    LINKER_SCRIPT="${LINKER_SCRIPT:-${REPO_ROOT}/tricore/simos18_s50.ld}"
 fi
 
 CARGO_FEATURE_ARGS=()
@@ -161,11 +158,40 @@ if [[ "${STAGE}" == "c" ]]; then
     exit 0
 fi
 
-echo "=== [3/4] C -> Infineon TriCore TC1791 ELF (tricore-elf-gcc) ==="
+STOCK_ARGS=()
+if [[ -n "${STOCK_BIN}" ]]; then
+    STOCK_ARGS=(--stock "${STOCK_BIN}")
+fi
+
+if [[ -z "${LINKER_SCRIPT}" ]]; then
+    if [[ -f "${MANIFEST}" ]]; then
+        AUTO_LD="${OUT_DIR}/auto_caves.ld"
+        echo "=== [3a/4] Auto-Discovering Safe Flash Caves (stp find-cave) ==="
+        (
+            cd "${REPO_ROOT}"
+            cargo run --release -p stp -- find-cave \
+                "${MANIFEST}" \
+                ${STOCK_ARGS[@]+"${STOCK_ARGS[@]}"} \
+                ${AVOID_ARGS[@]+"${AVOID_ARGS[@]}"} \
+                --emit-ld "${AUTO_LD}" \
+                --include-ld "tricore/simos18_sections.ld"
+        )
+        LINKER_SCRIPT="${AUTO_LD}"
+    elif [[ -n "${ECU_TARGET}" && -f "${REPO_ROOT}/tricore/simos18_${ECU_TARGET}.ld" ]]; then
+        LINKER_SCRIPT="${REPO_ROOT}/tricore/simos18_${ECU_TARGET}.ld"
+    else
+        LINKER_SCRIPT="${REPO_ROOT}/tricore/simos18_s50.ld"
+    fi
+fi
+
+echo "=== [3b/4] C -> Infineon TriCore TC1791 ELF (tricore-elf-gcc -Wl,-q) ==="
 ELF_FILE_REL="build/${PATCH_NAME}/${PATCH_NAME}.elf"
 MAP_FILE_REL="build/${PATCH_NAME}/${PATCH_NAME}.map"
 LD_REL="${LINKER_SCRIPT#${REPO_ROOT}/}"
 
+# Note: omit `-fdata-sections` because tricore-elf-gcc 13.x names readonly global
+# sections `.<sym>` instead of `.rodata.<sym>`; LLVM fat-LTO already dead-strips
+# unused Rust globals, while `-ffunction-sections` + `--gc-sections` strips C helpers.
 run_tricore_tool tricore-elf-gcc \
     -mcpu=tc1791 \
     -std=gnu11 \
@@ -174,14 +200,13 @@ run_tricore_tool tricore-elf-gcc \
     -nostdlib \
     -fno-strict-aliasing \
     -ffunction-sections \
-    -fdata-sections \
     -Wall \
     -Wno-unused-function \
     -Wno-unused-variable \
     -Wno-builtin-declaration-mismatch \
     -include tricore/cbe_compat.h \
     -T "${LD_REL}" \
-    -Wl,--gc-sections,-Map="${MAP_FILE_REL}" \
+    -Wl,--gc-sections,-q,-Map="${MAP_FILE_REL}" \
     "${CBE_FILE_REL}" \
     tricore/tricore_intrinsics.c \
     -o "${ELF_FILE_REL}"
@@ -199,19 +224,14 @@ if [[ "${STAGE}" == "elf" ]]; then
     exit 0
 fi
 
-echo "=== [4/4] Pack Scoom Patch (.stp) & Inject Patched .bin ==="
+echo "=== [4/4] Pack Relocatable Scoom Patch (.stp v2) & Inject Patched .bin ==="
 if [[ -f "${MANIFEST}" ]]; then
-    STOCK_ARGS=()
-    if [[ -n "${STOCK_BIN}" ]]; then
-        STOCK_ARGS=(--stock "${STOCK_BIN}")
-    fi
     (
         cd "${REPO_ROOT}"
         cargo run --release -p stp -- pack \
             "${MANIFEST}" \
             ${STOCK_ARGS[@]+"${STOCK_ARGS[@]}"} \
-            --code-bin "${OUT_DIR}/code_cave.bin" \
-            --cal-bin "${OUT_DIR}/cal_cave.bin" \
+            --elf "${OUT_DIR}/${PATCH_NAME}.elf" \
             --symbols "${OUT_DIR}/${PATCH_NAME}.sym" \
             --out-stp "${REPO_ROOT}/patches/${PATCH_NAME}.stp" \
             --out-bin "${OUT_DIR}/${PATCH_NAME}.bin"

@@ -13,7 +13,7 @@ description: >-
 
 Upstream LLVM has no mainline TriCore backend, so patches compile via C transpilation:
 
-`#![no_std] Rust` -> `riscv32i-unknown-none-elf` `.bc` -> `llvm-cbe` `.cbe.c` -> `tricore-elf-gcc` (TC1791 `.elf` + `code_cave.bin` / `cal_cave.bin` + `.sym` / `.disasm`) -> `stp pack` -> `patches/<name>.stp` + `build/<name>/<name>.bin`.
+`#![no_std] Rust` -> `riscv32i-unknown-none-elf` `.bc` -> `llvm-cbe` `.cbe.c` -> `stp find-cave` (`auto_caves.ld`) + `tricore-elf-gcc -Wl,-q` (TC1791 `.elf` with preserved relocations) -> `stp pack --elf` -> relocatable `patches/<name>.stp` (v2) + `build/<name>/<name>.bin`.
 
 ## Build & Test Commands
 
@@ -28,15 +28,18 @@ make patch PATCH=<name> [TARGET=s50|a05] [STOCK=...]  # Stage 1-4: -> patches/<n
 
 `./tools/build_patch.sh <name> [--stage=bc|c|elf|stp] [--target=<id>] [--ld=<path>] [--stock=<path>] [--docker|--local]` auto-uses Docker (`scoom-patch-tricore:latest`) if `tricore-elf-gcc` is not installed locally, and can also read `"linker_script"` and `"stock"` from `src/patches/<name>/patch.json`.
 
-## `stp` CLI (`tools/stp`)
+## `stp` CLI (`src/stp`)
 
 ```bash
+cargo run --release -p stp -- find-cave [<patch.json>] [--stock firmware/stock/<file>.bin] [--sw-id <SW_ID>]
 cargo run --release -p stp -- inspect patches/<name>.stp [--stock firmware/stock/<file>.bin]
-cargo run --release -p stp -- inject patches/a.stp [patches/b.stp ...] [--stock <file>.bin] -o build/patched.bin
+cargo run --release -p stp -- inject patches/a.stp [patches/b.stp ...] [--stock <file>.bin] -o build/patched.bin [--emit-cal-map build/cal.json]
+cargo run --release -p stp -- check patches/a.stp [patches/b.stp ...] --bin build/patched.bin
+cargo run --release -p stp -- remove patches/a.stp [patches/b.stp ...] --bin build/patched.bin -o build/cleaned.bin
 cargo run --release -p stp -- create build/modified.bin --stock <file>.bin --name <name> --sw-id <SW_ID> -o patches/<name>.stp
 ```
 
-`stp inject` verifies stock bytes and rejects overlapping hunks across patches (use `--force` only when intentionally overriding).
+`stp inject` dynamically allocates & relocates `.stp` v2 `CODE_CAVE` / `CAL_CAVE` blocks across stacked patches, verifies stock bytes, and rejects overlapping hook/raw hunks (use `--force` only when intentionally overriding).
 
 ## Authoring Rules for Patch Crates (`src/patches/<name>`)
 
@@ -44,11 +47,11 @@ cargo run --release -p stp -- create build/modified.bin --stock <file>.bin --nam
 - Keep target code strictly `#![no_std]` (`#![cfg_attr(target_os = "none", no_std)]`), zero heap, panic-free.
 - **Abstract RAM & ASW calls**: Program against `simos18::signals` capability traits (`EngineSignals`, `AxisLookupAsw`, `RoRamVar<T>`, `RwRamVar<T>`) and `simos18::targets::ActiveTarget` instead of hardcoding `targets::s50` in patch crates, so building for `a05` or another ASW only requires `TARGET=<id>`.
 - Use `#[repr(C)]`, fixed-width types (`u8`/`u16`/`u32`/`i16`/`i32`/`f32`), and `#[unsafe(no_mangle)] pub extern "C"` for hook entry points so symbols survive into `.sym`.
-- Linker sections (`tricore/simos18_<target>.ld`, created from `tricore/simos18_template.ld`):
+- Linker sections (`tricore/simos18_sections.ld`, paired with auto-generated `build/<name>/auto_caves.ld` from `stp find-cave`):
   - `.text` / `.rodata` -> `CODE_CAVE` (`KEEP(*(.text.scoom_*))`)
   - `#[cfg_attr(target_os = "none", unsafe(link_section = ".cal_cave"))]` -> `CAL_CAVE`
   - `.patch_ram` / `.bss` -> `NOLOAD` scratch RAM (no initialized `.data`—there is no C startup copy routine).
-- Include per-target `src/patches/<name>/patch.<target>.json` (e.g. `patch.s50.json`, `patch.a05.json`, or `patch.json` fallback) with required `"sw_id"` (e.g. `"SC800S50"`, `"SCGA050"`), optional `"stock"` and `"linker_script"`, caves, and hooks.
+- Include per-target `src/patches/<name>/patch.<target>.json` (e.g. `patch.s50.json`, `patch.a05.json`, or `patch.json` fallback) with required `"sw_id"` (e.g. `"SC800S50"`, `"SCGA050"`), optional `"stock"`, and `"hooks"`. `"code_cave"` and `"cal_cave"` are auto-discovered by default (specify `"address"` only when pinning for a static TunerPro `.xdf`).
 
 ## Verification
 
