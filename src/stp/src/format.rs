@@ -251,6 +251,29 @@ pub fn encode_tricore_hook(
     Ok((hunk_kind, word.to_le_bytes()))
 }
 
+/// Inverse of [`encode_tricore_hook`]: decode the target address from a 4-byte TriCore
+/// `call`, `j`, or `ptr32` hook at `pc`. Returns `None` if the opcode does not match `kind`.
+pub fn decode_tricore_hook(kind: HunkKind, pc: u32, bytes: [u8; 4]) -> Option<u32> {
+    let word = u32::from_le_bytes(bytes);
+    match kind {
+        HunkKind::HookPtr32 => Some(word),
+        HunkKind::HookCall | HunkKind::HookJump => {
+            let expected_opcode = match kind {
+                HunkKind::HookCall => 0x6D,
+                HunkKind::HookJump => 0x1D,
+                _ => unreachable!(),
+            };
+            if (word & 0xFF) != expected_opcode {
+                return None;
+            }
+            let disp24_u = (((word >> 8) & 0xFF) << 16) | ((word >> 16) & 0xFFFF);
+            let disp24 = ((disp24_u << 8) as i32) >> 8;
+            Some((pc as i64 + (disp24 as i64) * 2) as u32)
+        }
+        _ => None,
+    }
+}
+
 fn write_fixed_str(buf: &mut Vec<u8>, s: &str, len: usize) {
     let bytes = s.as_bytes();
     let copy_len = bytes.len().min(len);

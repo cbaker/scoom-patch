@@ -8,6 +8,8 @@
 //!                              [--out-bin <patched.bin>] [--emit-cal-map <cal.json>] [--v1] [--force]
 //!   stp inject    <patch.stp> [more.stp ...] [--stock <stock.bin>] -o <out.bin>
 //!                              [--emit-cal-map <cal.json>] [--emit-sym <out.sym>] [--no-reloc] [--force]
+//!   stp check     <patch.stp> [more.stp ...] --bin <firmware.bin>
+//!   stp remove    <patch.stp> [more.stp ...] --bin <firmware.bin> -o <out.bin> [--force]
 //!   stp inspect   <patch.stp> [--stock <stock.bin>]
 //!   stp create    <modified.bin> [--stock <stock.bin>] --name <name> --sw-id <id> -o <out.stp>
 
@@ -30,10 +32,11 @@ use cave::{
 use elf::{ExportedSymbol, ParsedPatchElf, load_patch_elf};
 use format::{
     HunkKind, STP_VERSION_V1, STP_VERSION_V2, StpCaveMeta, StpHunk, StpPatch, StpRelocMeta,
-    StpSymbolicHook, encode_tricore_hook, file_offset_to_simos18_addr, simos18_addr_to_file_offset,
+    StpSymbolicHook, decode_tricore_hook, encode_tricore_hook, file_offset_to_simos18_addr,
+    simos18_addr_to_file_offset,
 };
 use manifest::{CavePolicy, PatchManifest, RamSpec, load_manifest, parse_nm_symbols};
-use reloc::{RelocDomain, SectionId, relocate_sections};
+use reloc::{RelocDomain, SectionId, infer_cal_base_from_code, relocate_sections};
 
 const DEFAULT_STOCK: &str = "firmware/stock/5G0906259L__0002.bin";
 
@@ -52,6 +55,10 @@ USAGE:
 
     stp inject <patch.stp> [patch2.stp ...] [--stock <stock.bin>] -o <out.bin>
                [--emit-cal-map <cal.json>] [--emit-sym <out.sym>] [--no-reloc] [--force]
+
+    stp check <patch.stp> [patch2.stp ...] --bin <firmware.bin>
+
+    stp remove <patch.stp> [patch2.stp ...] --bin <firmware.bin> -o <out.bin> [--force]
 
     stp inspect <patch.stp> [--stock <stock.bin>]
 
@@ -1184,6 +1191,529 @@ fn cmd_inject(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PatchStatus {
+    Installed,
+    InstalledCalModified,
+    NotInstalled,
+    Conflict,
+}
+
+impl PatchStatus {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Installed => "INSTALLED",
+            Self::InstalledCalModified => "INSTALLED (cal modified/tuned)",
+            Self::NotInstalled => "NOT INSTALLED",
+            Self::Conflict => "CONFLICT / PARTIAL",
+        }
+    }
+
+    fn is_installed(self) -> bool {
+        matches!(self, Self::Installed | Self::InstalledCalModified)
+    }
+}
+
+#[derive(Debug, Clone)]
+struct PatchCheckReport {
+    patch_name: String,
+    status: PatchStatus,
+    code_cave: Option<(u32, u32, bool)>,
+    cal_cave: Option<(u32, u32, bool)>,
+    detail: String,
+}
+
+fn slice_matches(firmware: &[u8], offset: u32, expected: &[u8]) -> bool {
+    let start = offset as usize;
+    let Some(end) = start.checked_add(expected.len()) else {
+        return false;
+    };
+    firmware.get(start..end).is_some_and(|s| s == expected)
+}
+
+/// Detect whether `patch` is installed in `firmware`, including locating dynamically relocated
+/// `.stp` v2 `CODE_CAVE` and `CAL_CAVE` blocks by decoding live TriCore hooks and relocations.
+fn check_patch_in_firmware(firmware: &[u8], patch: &StpPatch) -> Result<PatchCheckReport, String> {
+    if firmware.len() != patch.target_size as usize {
+        return Err(format!(
+            "binary size 0x{:x} != patch '{}' target size 0x{:x}",
+            firmware.len(),
+            patch.name,
+            patch.target_size
+        ));
+    }
+
+    let orig_code_hunk = patch.hunks.iter().find(|h| h.kind == HunkKind::CodeCave);
+    let orig_cal_hunk = patch.hunks.iter().find(|h| h.kind == HunkKind::CalCave);
+
+    // Fixed `.stp` v1 path
+    let Some(meta) = &patch.reloc_meta else {
+        let all_orig = patch
+            .hunks
+            .iter()
+            .all(|h| slice_matches(firmware, h.offset, &h.orig_bytes));
+        if all_orig {
+            return Ok(PatchCheckReport {
+                patch_name: patch.name.clone(),
+                status: PatchStatus::NotInstalled,
+                code_cave: None,
+                cal_cave: None,
+                detail: "all hunks match stock bytes".into(),
+            });
+        }
+
+        let all_patched = patch
+            .hunks
+            .iter()
+            .all(|h| slice_matches(firmware, h.offset, &h.patch_bytes));
+        let non_cal_patched = patch
+            .hunks
+            .iter()
+            .filter(|h| h.kind != HunkKind::CalCave)
+            .all(|h| slice_matches(firmware, h.offset, &h.patch_bytes));
+
+        let code_cave = orig_code_hunk.map(|h| (h.address, h.patch_bytes.len() as u32, false));
+        let cal_cave = orig_cal_hunk.map(|h| (h.address, h.patch_bytes.len() as u32, false));
+
+        if all_patched {
+            return Ok(PatchCheckReport {
+                patch_name: patch.name.clone(),
+                status: PatchStatus::Installed,
+                code_cave,
+                cal_cave,
+                detail: "all hunks match patch bytes".into(),
+            });
+        }
+        if non_cal_patched && orig_cal_hunk.is_some() {
+            return Ok(PatchCheckReport {
+                patch_name: patch.name.clone(),
+                status: PatchStatus::InstalledCalModified,
+                code_cave,
+                cal_cave,
+                detail: "code & hooks match; CAL_CAVE bytes differ (likely tuned)".into(),
+            });
+        }
+        return Ok(PatchCheckReport {
+            patch_name: patch.name.clone(),
+            status: PatchStatus::Conflict,
+            code_cave,
+            cal_cave,
+            detail: "some hunks match neither stock nor this patch".into(),
+        });
+    };
+
+    // Relocatable `.stp` v2 path
+    let fixed_hunks: Vec<&StpHunk> = patch
+        .hunks
+        .iter()
+        .filter(|h| !matches!(h.kind, HunkKind::CodeCave | HunkKind::CalCave))
+        .collect();
+
+    if !fixed_hunks.is_empty()
+        && fixed_hunks
+            .iter()
+            .all(|h| slice_matches(firmware, h.offset, &h.orig_bytes))
+    {
+        return Ok(PatchCheckReport {
+            patch_name: patch.name.clone(),
+            status: PatchStatus::NotInstalled,
+            code_cave: None,
+            cal_cave: None,
+            detail: "all hook/fixed hunks match stock bytes".into(),
+        });
+    }
+
+    // Infer live CODE_CAVE base address from hooks (or pinned/default address)
+    let live_code_base: Option<u32> = if let Some(ch) = orig_code_hunk {
+        if meta.code_cave.pinned {
+            Some(ch.address)
+        } else {
+            let mut inferred = None;
+            for hk in &meta.hooks {
+                if hk.domain != RelocDomain::CodeCave {
+                    continue;
+                }
+                if let Ok(hk_off) = simos18_addr_to_file_offset(hk.hook_address)
+                    && let Some(raw4) = firmware.get(hk_off as usize..hk_off as usize + 4)
+                    && let Some(target) = decode_tricore_hook(
+                        hk.kind,
+                        hk.hook_address,
+                        [raw4[0], raw4[1], raw4[2], raw4[3]],
+                    )
+                {
+                    let candidate = (target as i64 - hk.target_offset_or_addr as i64) as u32;
+                    if simos18_addr_to_file_offset(candidate).is_ok() {
+                        inferred = Some(candidate);
+                        break;
+                    }
+                }
+            }
+            inferred.or(Some(ch.address))
+        }
+    } else {
+        None
+    };
+
+    // Infer live CAL_CAVE base address from hooks or CodeCave -> CalCave relocations
+    let live_cal_base: Option<u32> = if let Some(ch) = orig_cal_hunk {
+        if meta.cal_cave.pinned {
+            Some(ch.address)
+        } else {
+            let mut inferred = None;
+            for hk in &meta.hooks {
+                if hk.domain != RelocDomain::CalCave {
+                    continue;
+                }
+                if let Ok(hk_off) = simos18_addr_to_file_offset(hk.hook_address)
+                    && let Some(raw4) = firmware.get(hk_off as usize..hk_off as usize + 4)
+                    && let Some(target) = decode_tricore_hook(
+                        hk.kind,
+                        hk.hook_address,
+                        [raw4[0], raw4[1], raw4[2], raw4[3]],
+                    )
+                {
+                    let candidate = (target as i64 - hk.target_offset_or_addr as i64) as u32;
+                    if simos18_addr_to_file_offset(candidate).is_ok() {
+                        inferred = Some(candidate);
+                        break;
+                    }
+                }
+            }
+            if inferred.is_none()
+                && let (Some(c_base), Some(c_hunk)) = (live_code_base, orig_code_hunk)
+                && let Ok(c_off) = simos18_addr_to_file_offset(c_base)
+                && let Some(live_code_slice) =
+                    firmware.get(c_off as usize..c_off as usize + c_hunk.patch_bytes.len())
+            {
+                inferred = infer_cal_base_from_code(live_code_slice, &meta.relocs)
+                    .filter(|&addr| simos18_addr_to_file_offset(addr).is_ok());
+            }
+            inferred.or(Some(ch.address))
+        }
+    } else {
+        None
+    };
+
+    // If a hook-less v2 patch has all default caves matching stock, treat as NotInstalled
+    if fixed_hunks.is_empty()
+        && patch
+            .hunks
+            .iter()
+            .all(|h| slice_matches(firmware, h.offset, &h.orig_bytes))
+    {
+        return Ok(PatchCheckReport {
+            patch_name: patch.name.clone(),
+            status: PatchStatus::NotInstalled,
+            code_cave: None,
+            cal_cave: None,
+            detail: "all hunks match stock bytes".into(),
+        });
+    }
+
+    // Re-materialize expected relocated code/cal bytes and hooks for (live_code_base, live_cal_base)
+    let mut expected_code = orig_code_hunk.map(|h| h.patch_bytes.clone());
+    let mut expected_cal = orig_cal_hunk.map(|h| h.patch_bytes.clone());
+    let reloc_ok = if let Some(c_buf) = expected_code.as_deref_mut() {
+        relocate_sections(
+            c_buf,
+            live_code_base.unwrap(),
+            expected_cal.as_deref_mut(),
+            live_cal_base,
+            &meta.relocs,
+        )
+        .is_ok()
+    } else if let Some(cal_buf) = expected_cal.as_deref_mut() {
+        let mut empty = [];
+        relocate_sections(&mut empty, 0, Some(cal_buf), live_cal_base, &meta.relocs).is_ok()
+    } else {
+        true
+    };
+
+    if !reloc_ok {
+        return Ok(PatchCheckReport {
+            patch_name: patch.name.clone(),
+            status: PatchStatus::Conflict,
+            code_cave: None,
+            cal_cave: None,
+            detail: "hook targets point to invalid/unrelocatable address".into(),
+        });
+    }
+
+    let mut expected_hooks: HashMap<u32, [u8; 4]> = HashMap::new();
+    for hk in &meta.hooks {
+        let Ok(target) = hk.resolve_target(live_code_base, live_cal_base) else {
+            return Ok(PatchCheckReport {
+                patch_name: patch.name.clone(),
+                status: PatchStatus::Conflict,
+                code_cave: None,
+                cal_cave: None,
+                detail: "could not resolve symbolic hook target".into(),
+            });
+        };
+        let Some(kind_str) = hk.kind.hook_kind_str() else {
+            return Err(format!("invalid symbolic hook kind {:?}", hk.kind));
+        };
+        let Ok((_, encoded)) = encode_tricore_hook(kind_str, hk.hook_address, target) else {
+            return Ok(PatchCheckReport {
+                patch_name: patch.name.clone(),
+                status: PatchStatus::Conflict,
+                code_cave: None,
+                cal_cave: None,
+                detail: "hook target out of TriCore branch range".into(),
+            });
+        };
+        expected_hooks.insert(hk.hook_address, encoded);
+    }
+
+    let hooks_match = fixed_hunks.iter().all(|h| {
+        if let Some(exp) = expected_hooks.get(&h.address) {
+            slice_matches(firmware, h.offset, exp)
+        } else {
+            slice_matches(firmware, h.offset, &h.patch_bytes)
+        }
+    });
+
+    let code_match = match (live_code_base, &expected_code) {
+        (Some(base), Some(exp)) => {
+            simos18_addr_to_file_offset(base).is_ok_and(|off| slice_matches(firmware, off, exp))
+        }
+        _ => true,
+    };
+
+    let cal_match = match (live_cal_base, &expected_cal) {
+        (Some(base), Some(exp)) => {
+            simos18_addr_to_file_offset(base).is_ok_and(|off| slice_matches(firmware, off, exp))
+        }
+        _ => true,
+    };
+
+    let code_info = orig_code_hunk.and_then(|h| {
+        live_code_base.map(|base| (base, h.patch_bytes.len() as u32, base != h.address))
+    });
+    let cal_info = orig_cal_hunk.and_then(|h| {
+        live_cal_base.map(|base| (base, h.patch_bytes.len() as u32, base != h.address))
+    });
+
+    if hooks_match && code_match && cal_match {
+        Ok(PatchCheckReport {
+            patch_name: patch.name.clone(),
+            status: PatchStatus::Installed,
+            code_cave: code_info,
+            cal_cave: cal_info,
+            detail: "all hooks, code, and cal bytes match".into(),
+        })
+    } else if hooks_match && code_match && !cal_match && orig_cal_hunk.is_some() {
+        Ok(PatchCheckReport {
+            patch_name: patch.name.clone(),
+            status: PatchStatus::InstalledCalModified,
+            code_cave: code_info,
+            cal_cave: cal_info,
+            detail: "hooks & code match; CAL_CAVE bytes differ (likely tuned)".into(),
+        })
+    } else {
+        Ok(PatchCheckReport {
+            patch_name: patch.name.clone(),
+            status: PatchStatus::Conflict,
+            code_cave: code_info,
+            cal_cave: cal_info,
+            detail: format!(
+                "mismatch (hooks_match={hooks_match}, code_match={code_match}, cal_match={cal_match})"
+            ),
+        })
+    }
+}
+
+/// Remove one or more patches from `firmware` atomically, restoring hook/raw stock bytes and
+/// clearing their live (possibly relocated) `CODE_CAVE` and `CAL_CAVE` regions.
+fn remove_patches_from_buffer(
+    firmware: &mut [u8],
+    patches: &[StpPatch],
+    force: bool,
+) -> Result<Vec<PatchCheckReport>, String> {
+    let mut reports = Vec::with_capacity(patches.len());
+    for patch in patches {
+        let rep = check_patch_in_firmware(firmware, patch)?;
+        match rep.status {
+            PatchStatus::Installed | PatchStatus::InstalledCalModified => {}
+            PatchStatus::NotInstalled => {
+                return Err(format!(
+                    "patch '{}' is not installed in target binary",
+                    patch.name
+                ));
+            }
+            PatchStatus::Conflict if !force => {
+                return Err(format!(
+                    "patch '{}' cannot be safely removed ({}; pass --force to override)",
+                    patch.name, rep.detail
+                ));
+            }
+            PatchStatus::Conflict => {}
+        }
+        reports.push(rep);
+    }
+
+    for (patch, rep) in patches.iter().zip(reports.iter()) {
+        for h in &patch.hunks {
+            match h.kind {
+                HunkKind::CodeCave => {
+                    let addr = rep.code_cave.map(|c| c.0).unwrap_or(h.address);
+                    let off = simos18_addr_to_file_offset(addr)? as usize;
+                    let end = off + h.orig_bytes.len();
+                    if end > firmware.len() {
+                        return Err(format!(
+                            "CODE_CAVE at 0x{addr:08x} extends past end of binary"
+                        ));
+                    }
+                    firmware[off..end].copy_from_slice(&h.orig_bytes);
+                }
+                HunkKind::CalCave => {
+                    let addr = rep.cal_cave.map(|c| c.0).unwrap_or(h.address);
+                    let off = simos18_addr_to_file_offset(addr)? as usize;
+                    let end = off + h.orig_bytes.len();
+                    if end > firmware.len() {
+                        return Err(format!(
+                            "CAL_CAVE at 0x{addr:08x} extends past end of binary"
+                        ));
+                    }
+                    firmware[off..end].copy_from_slice(&h.orig_bytes);
+                }
+                _ => {
+                    let off = h.offset as usize;
+                    let end = off + h.orig_bytes.len();
+                    firmware[off..end].copy_from_slice(&h.orig_bytes);
+                }
+            }
+        }
+    }
+
+    Ok(reports)
+}
+
+fn print_check_report(rep: &PatchCheckReport) {
+    println!(
+        "  [{:16}] {} — {}",
+        rep.patch_name,
+        rep.status.label(),
+        rep.detail
+    );
+    if let Some((addr, len, moved)) = rep.code_cave {
+        println!(
+            "    CODE_CAVE @ 0x{addr:08X}..0x{:08X} ({len}B{})",
+            addr + len,
+            if moved { ", relocated" } else { "" }
+        );
+    }
+    if let Some((addr, len, moved)) = rep.cal_cave {
+        println!(
+            "    CAL_CAVE  @ 0x{addr:08X}..0x{:08X} ({len}B{})",
+            addr + len,
+            if moved { ", relocated" } else { "" }
+        );
+    }
+}
+
+fn cmd_check(args: &[String]) -> Result<(), String> {
+    let mut patch_paths: Vec<PathBuf> = Vec::new();
+    let mut bin_path: Option<PathBuf> = None;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--bin" | "--stock" | "-i" | "--in" => {
+                bin_path = Some(PathBuf::from(next_arg(args, &mut i, "--bin")?))
+            }
+            arg if !arg.starts_with('-') => patch_paths.push(PathBuf::from(arg)),
+            other => return Err(format!("unknown argument for check: {other}")),
+        }
+        i += 1;
+    }
+
+    if patch_paths.is_empty() {
+        return Err("check requires at least one <patch.stp>".into());
+    }
+    let bin_path = bin_path.ok_or("check requires --bin <firmware.bin>")?;
+    let firmware =
+        fs::read(&bin_path).map_err(|e| format!("failed to read {}: {e}", bin_path.display()))?;
+
+    println!(
+        "Checking {} patch(es) against {}:",
+        patch_paths.len(),
+        bin_path.display()
+    );
+    let mut all_installed = true;
+    for p in &patch_paths {
+        let raw = fs::read(p).map_err(|e| format!("failed to read {}: {e}", p.display()))?;
+        let patch = StpPatch::from_bytes(&raw)?;
+        let rep = check_patch_in_firmware(&firmware, &patch)?;
+        if !rep.status.is_installed() {
+            all_installed = false;
+        }
+        print_check_report(&rep);
+    }
+
+    if all_installed {
+        Ok(())
+    } else {
+        Err("one or more patches are not installed".into())
+    }
+}
+
+fn cmd_remove(args: &[String]) -> Result<(), String> {
+    let mut patch_paths: Vec<PathBuf> = Vec::new();
+    let mut bin_path: Option<PathBuf> = None;
+    let mut out_bin: Option<PathBuf> = None;
+    let mut force = false;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--bin" | "-i" | "--in" => {
+                bin_path = Some(PathBuf::from(next_arg(args, &mut i, "--bin")?))
+            }
+            "-o" | "--out" => out_bin = Some(PathBuf::from(next_arg(args, &mut i, "-o/--out")?)),
+            "--force" => force = true,
+            arg if !arg.starts_with('-') => patch_paths.push(PathBuf::from(arg)),
+            other => return Err(format!("unknown argument for remove: {other}")),
+        }
+        i += 1;
+    }
+
+    if patch_paths.is_empty() {
+        return Err("remove requires at least one <patch.stp>".into());
+    }
+    let bin_path = bin_path.ok_or("remove requires --bin <firmware.bin>")?;
+    let out_bin = out_bin.ok_or("remove requires -o <out.bin>")?;
+
+    let mut firmware =
+        fs::read(&bin_path).map_err(|e| format!("failed to read {}: {e}", bin_path.display()))?;
+
+    let mut patches = Vec::with_capacity(patch_paths.len());
+    for p in &patch_paths {
+        let raw = fs::read(p).map_err(|e| format!("failed to read {}: {e}", p.display()))?;
+        patches.push(StpPatch::from_bytes(&raw)?);
+    }
+
+    let reports = remove_patches_from_buffer(&mut firmware, &patches, force)?;
+
+    if let Some(parent) = out_bin.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    fs::write(&out_bin, &firmware)
+        .map_err(|e| format!("failed to write {}: {e}", out_bin.display()))?;
+
+    println!(
+        "Removed {} patch(es) from {} -> {}",
+        reports.len(),
+        bin_path.display(),
+        out_bin.display()
+    );
+    for rep in &reports {
+        print_check_report(rep);
+    }
+
+    Ok(())
+}
+
 fn cmd_inspect(args: &[String]) -> Result<(), String> {
     let mut patch_path: Option<PathBuf> = None;
     let mut stock_path: Option<PathBuf> = None;
@@ -1399,6 +1929,8 @@ fn main() -> ExitCode {
         "find-cave" => cmd_find_cave(&args[1..]),
         "pack" => cmd_pack(&args[1..]),
         "inject" => cmd_inject(&args[1..]),
+        "check" => cmd_check(&args[1..]),
+        "remove" => cmd_remove(&args[1..]),
         "inspect" => cmd_inspect(&args[1..]),
         "create" => cmd_create(&args[1..]),
         other => Err(format!("unknown subcommand '{other}' (run with --help)")),
@@ -1622,5 +2154,174 @@ mod tests {
             &firmware[0x27_CD10..0x27_CD14],
             &0x8013_1110u32.to_le_bytes()
         );
+    }
+
+    #[test]
+    fn test_decode_tricore_hook_roundtrip() {
+        for (kind_str, pc, target) in [
+            ("call", 0x8009_60d0u32, 0x8013_256eu32),
+            ("call", 0x8019_4b80, 0x8013_1100), // negative displacement
+            ("j", 0x8019_4b94, 0x8013_1112),
+            ("ptr32", 0x8005_6240, 0x801f_e3a4),
+        ] {
+            let (kind, bytes) = encode_tricore_hook(kind_str, pc, target).unwrap();
+            assert_eq!(decode_tricore_hook(kind, pc, bytes), Some(target));
+        }
+    }
+
+    #[test]
+    fn test_check_and_remove_relocated_stacked_v2_patches_restores_exact_stock() {
+        let mut stock = vec![0xAAu8; 0x40_0000];
+        stock[0x13_1012..0x13_FA00].fill(0x00);
+        stock[0x27_CB0E..0x27_FA00].fill(0x00);
+        let orig_hook_a = [0x6d, 0x11, 0x22, 0x33];
+        let orig_hook_b = [0x6d, 0x44, 0x55, 0x66];
+        stock[0x09_60d0..0x09_60d4].copy_from_slice(&orig_hook_a);
+        stock[0x19_4b80..0x19_4b84].copy_from_slice(&orig_hook_b);
+
+        let make_patch = |name: &str, hook_addr: u32, hook_off: u32, orig_hk: [u8; 4]| {
+            let code_template = vec![
+                0x91, 0x80, 0x08, 0x28, // movh.a %a2, ...
+                0xd9, 0x22, 0x00, 0x0d, // lea %a2, [%a2]...
+                0x00, 0x90, 0x00, 0x00, // ret + pad
+            ];
+            let cal_template = vec![0x00, 0x11, 0x13, 0x80, 0xbe, 0xba, 0xfe, 0xca];
+            let (_, default_hk) = encode_tricore_hook("call", hook_addr, 0x8013_1100).unwrap();
+            let p = StpPatch {
+                version: STP_VERSION_V2,
+                flags: 0,
+                target_size: stock.len() as u32,
+                sw_id: "SC800S50".into(),
+                name: name.into(),
+                payload_crc32: 0,
+                hunks: vec![
+                    StpHunk {
+                        kind: HunkKind::HookCall,
+                        address: hook_addr,
+                        offset: hook_off,
+                        orig_bytes: orig_hk.to_vec(),
+                        patch_bytes: default_hk.to_vec(),
+                    },
+                    StpHunk {
+                        kind: HunkKind::CodeCave,
+                        address: 0x8013_1100,
+                        offset: 0x13_1100,
+                        orig_bytes: vec![0x00; code_template.len()],
+                        patch_bytes: code_template,
+                    },
+                    StpHunk {
+                        kind: HunkKind::CalCave,
+                        address: 0x8087_CD00,
+                        offset: 0x27_CD00,
+                        orig_bytes: vec![0x00; cal_template.len()],
+                        patch_bytes: cal_template,
+                    },
+                ],
+                reloc_meta: Some(StpRelocMeta {
+                    code_cave: StpCaveMeta {
+                        present: true,
+                        pinned: false,
+                        align: 16,
+                        default_address: 0x8013_1100,
+                    },
+                    cal_cave: StpCaveMeta {
+                        present: true,
+                        pinned: false,
+                        align: 16,
+                        default_address: 0x8087_CD00,
+                    },
+                    relocs: vec![
+                        StpReloc {
+                            section: SectionId::CodeCave,
+                            r_type: R_TRICORE_HIADJ,
+                            domain: RelocDomain::CalCave,
+                            offset: 0x00,
+                            addend_or_addr: 0x04,
+                        },
+                        StpReloc {
+                            section: SectionId::CodeCave,
+                            r_type: R_TRICORE_LO2,
+                            domain: RelocDomain::CalCave,
+                            offset: 0x04,
+                            addend_or_addr: 0x04,
+                        },
+                        StpReloc {
+                            section: SectionId::CalCave,
+                            r_type: R_TRICORE_32ABS,
+                            domain: RelocDomain::CodeCave,
+                            offset: 0x00,
+                            addend_or_addr: 0x00,
+                        },
+                    ],
+                    symbols: vec![],
+                    hooks: vec![StpSymbolicHook {
+                        kind: HunkKind::HookCall,
+                        domain: RelocDomain::CodeCave,
+                        hook_address: hook_addr,
+                        target_offset_or_addr: 0,
+                    }],
+                }),
+            };
+            StpPatch::from_bytes(&p.to_bytes().unwrap()).unwrap()
+        };
+
+        let patch_a = make_patch("patch_a", 0x8009_60d0, 0x09_60d0, orig_hook_a);
+        let patch_b = make_patch("patch_b", 0x8019_4b80, 0x19_4b80, orig_hook_b);
+
+        // 1. On stock: both must report NotInstalled
+        assert_eq!(
+            check_patch_in_firmware(&stock, &patch_a).unwrap().status,
+            PatchStatus::NotInstalled
+        );
+        assert_eq!(
+            check_patch_in_firmware(&stock, &patch_b).unwrap().status,
+            PatchStatus::NotInstalled
+        );
+
+        // 2. Stack both patches (patch_b relocates to 0x80131110 / 0x8087CD10)
+        let mut firmware = stock.clone();
+        inject_patches_into_buffer(
+            &mut firmware,
+            &[patch_a.clone(), patch_b.clone()],
+            false,
+            false,
+        )
+        .unwrap();
+
+        let rep_a = check_patch_in_firmware(&firmware, &patch_a).unwrap();
+        let rep_b = check_patch_in_firmware(&firmware, &patch_b).unwrap();
+        assert_eq!(rep_a.status, PatchStatus::Installed);
+        assert_eq!(rep_a.code_cave, Some((0x8013_1100, 12, false)));
+        assert_eq!(rep_a.cal_cave, Some((0x8087_CD00, 8, false)));
+
+        assert_eq!(rep_b.status, PatchStatus::Installed);
+        assert_eq!(rep_b.code_cave, Some((0x8013_1110, 12, true)));
+        assert_eq!(rep_b.cal_cave, Some((0x8087_CD10, 8, true)));
+
+        // 3. Simulate a tuner editing patch_b's CAL_CAVE bytes in TunerPro
+        firmware[0x27_CD14] ^= 0xFF;
+        let rep_b_tuned = check_patch_in_firmware(&firmware, &patch_b).unwrap();
+        assert_eq!(rep_b_tuned.status, PatchStatus::InstalledCalModified);
+
+        // 4. Remove ONLY relocated patch_b -> patch_a remains Installed!
+        remove_patches_from_buffer(&mut firmware, std::slice::from_ref(&patch_b), false).unwrap();
+        assert_eq!(
+            check_patch_in_firmware(&firmware, &patch_b).unwrap().status,
+            PatchStatus::NotInstalled
+        );
+        assert_eq!(
+            check_patch_in_firmware(&firmware, &patch_a).unwrap().status,
+            PatchStatus::Installed
+        );
+
+        // 5. Removing patch_b again must fail cleanly
+        assert!(
+            remove_patches_from_buffer(&mut firmware, std::slice::from_ref(&patch_b), false)
+                .is_err()
+        );
+
+        // 6. Remove patch_a -> firmware is byte-for-byte identical to original stock!
+        remove_patches_from_buffer(&mut firmware, std::slice::from_ref(&patch_a), false).unwrap();
+        assert_eq!(firmware, stock);
     }
 }

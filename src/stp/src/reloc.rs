@@ -168,6 +168,79 @@ pub const fn patch_tricore_rlc_imm16(word: u32, imm16: u16) -> u32 {
     (word & 0xF000_0FFF) | ((imm16 as u32) << 12)
 }
 
+/// Inverse of [`patch_tricore_bol_off16`]: extract the 16-bit offset from a `BOL` instruction.
+#[inline]
+pub const fn decode_tricore_bol_off16(word: u32) -> u16 {
+    let b0_5 = (word >> 16) & 0x003F;
+    let b6_9 = (word >> 28) & 0x000F;
+    let b10_15 = (word >> 22) & 0x003F;
+    (b0_5 | (b6_9 << 6) | (b10_15 << 10)) as u16
+}
+
+/// Inverse of [`patch_tricore_rlc_imm16`]: extract the 16-bit immediate from an `RLC` instruction.
+#[inline]
+pub const fn decode_tricore_rlc_imm16(word: u32) -> u16 {
+    ((word >> 12) & 0xFFFF) as u16
+}
+
+/// Infer a relocated `CAL_CAVE` base address by decoding `CodeCave -> CalCave` relocations
+/// directly from live `CODE_CAVE` machine code inside a patched firmware binary.
+pub fn infer_cal_base_from_code(code_bytes: &[u8], relocs: &[StpReloc]) -> Option<u32> {
+    // 1. Direct 32-bit absolute reference in `.text` / `.rodata`
+    for r in relocs {
+        if r.section == SectionId::CodeCave
+            && r.domain == RelocDomain::CalCave
+            && r.r_type == R_TRICORE_32ABS
+            && let Ok(word) = read_u32_at(code_bytes, r.offset as usize)
+        {
+            return Some((word as i64 - r.addend_or_addr as i64) as u32);
+        }
+    }
+
+    // 2. Paired HIADJ/HI + LO2/LO instruction references sharing the same `addend_or_addr`
+    for hi_r in relocs {
+        if hi_r.section != SectionId::CodeCave
+            || hi_r.domain != RelocDomain::CalCave
+            || !matches!(hi_r.r_type, R_TRICORE_HIADJ | R_TRICORE_HI)
+        {
+            continue;
+        }
+        let Ok(hi_word) = read_u32_at(code_bytes, hi_r.offset as usize) else {
+            continue;
+        };
+        let hi16 = decode_tricore_rlc_imm16(hi_word);
+
+        for lo_r in relocs {
+            if lo_r.section != SectionId::CodeCave
+                || lo_r.domain != RelocDomain::CalCave
+                || lo_r.addend_or_addr != hi_r.addend_or_addr
+                || !matches!(
+                    lo_r.r_type,
+                    R_TRICORE_LO2 | R_TRICORE_LO | R_TRICORE_16CONST
+                )
+            {
+                continue;
+            }
+            let Ok(lo_word) = read_u32_at(code_bytes, lo_r.offset as usize) else {
+                continue;
+            };
+            let lo16 = if lo_r.r_type == R_TRICORE_LO2 {
+                decode_tricore_bol_off16(lo_word)
+            } else {
+                decode_tricore_rlc_imm16(lo_word)
+            };
+            let target = if hi_r.r_type == R_TRICORE_HIADJ {
+                ((hi16 as u32) << 16).wrapping_add((lo16 as i16) as i32 as u32)
+            } else {
+                ((hi16 as u32) << 16) | (lo16 as u32)
+            };
+            return Some((target as i64 - hi_r.addend_or_addr as i64) as u32);
+        }
+    }
+
+    None
+}
+
 /// Apply a single [`StpReloc`] to `section_bytes` relocated to `section_base`.
 pub fn apply_reloc_to_buffer(
     section_bytes: &mut [u8],

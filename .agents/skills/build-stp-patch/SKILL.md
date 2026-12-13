@@ -28,12 +28,14 @@ make patch PATCH=<name> [TARGET=s50|a05] [STOCK=...]  # Stage 1-4: -> patches/<n
 
 `./tools/build_patch.sh <name> [--stage=bc|c|elf|stp] [--target=<id>] [--ld=<path>] [--stock=<path>] [--docker|--local]` auto-uses Docker (`scoom-patch-tricore:latest`) if `tricore-elf-gcc` is not installed locally, and can also read `"linker_script"` and `"stock"` from `src/patches/<name>/patch.json`.
 
-## `stp` CLI (`tools/stp`)
+## `stp` CLI (`src/stp`)
 
 ```bash
 cargo run --release -p stp -- find-cave [<patch.json>] [--stock firmware/stock/<file>.bin] [--sw-id <SW_ID>]
 cargo run --release -p stp -- inspect patches/<name>.stp [--stock firmware/stock/<file>.bin]
 cargo run --release -p stp -- inject patches/a.stp [patches/b.stp ...] [--stock <file>.bin] -o build/patched.bin [--emit-cal-map build/cal.json]
+cargo run --release -p stp -- check patches/a.stp [patches/b.stp ...] --bin build/patched.bin
+cargo run --release -p stp -- remove patches/a.stp [patches/b.stp ...] --bin build/patched.bin -o build/cleaned.bin
 cargo run --release -p stp -- create build/modified.bin --stock <file>.bin --name <name> --sw-id <SW_ID> -o patches/<name>.stp
 ```
 

@@ -30,7 +30,7 @@ Here is every term used in `scoom-patch`, explained like you're 5, followed by h
 
 ### `.stp` (Scoom Patch)
 - **ELI5:** An envelope format for mailing hunks around.
-- **In Simos 18:** `.stp` (**Scoom Patch**) is our own format built and verified by `tools/stp`. It stores the target software ID (`SC800S50`), CRC32 integrity checksum, original stock bytes, and replacement bytes, and prevents two patches from accidentally overwriting the same bytes.
+- **In Simos 18:** `.stp` (**Scoom Patch**) is our own format built and verified by `src/stp`. It stores the target software ID (`SC800S50`), CRC32 integrity checksum, original stock bytes, and replacement bytes, and prevents two patches from accidentally overwriting the same bytes.
 
 ### Clean-Room Reverse Engineering
 - **ELI5:** Studying how an existing gadget works so you understand the physics and rules, then sitting down at a blank sheet of paper and designing/writing your own original version in Rust—rather than photocopying someone else's bytes.

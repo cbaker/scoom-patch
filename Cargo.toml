@@ -3,7 +3,7 @@ resolver = "2"
 members = [
     "src/simos18",
     "src/patches/swg",
-    "tools/stp",
+    "src/stp",
 ]
 
 [workspace.package]

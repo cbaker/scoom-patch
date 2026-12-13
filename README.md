@@ -13,7 +13,7 @@ A clean-room reverse-engineering and custom-patch workspace for **Continental Si
 - `src/patches/` — Custom `#![no_std]` Rust patch crates + `patch.json` manifests.
 - `tricore/` — Shared TC1791 linker section script (`simos18_sections.ld`, paired with `stp find-cave --emit-ld`), manual override scripts (`simos18_s50.ld`, `simos18_template.ld`), freestanding `llvm-cbe` compatibility header (`cbe_compat.h`), and TriCore C/asm intrinsics (`tricore_intrinsics.c`).
 - `docker/` — Reproducible container (`Dockerfile.tricore`) bundling `llvm-cbe` and `tricore-elf-gcc` for macOS Apple Silicon and Linux.
-- `tools/stp/` — Native Rust CLI (`stp`) to auto-discover safe flash caves (`find-cave`), pack relocatable `.stp` v2 patches (`pack`), inspect patches (`inspect`), and dynamically relocate/stack multiple patches into Simos 18 firmware binaries (`inject`).
+- `src/stp/` — Native Rust CLI (`stp`) to auto-discover safe flash caves (`find-cave`), pack relocatable `.stp` v2 patches (`pack`), inspect patches (`inspect`), dynamically relocate/stack patches (`inject`), check if patches are installed (`check`), and cleanly uninstall patches (`remove`).
 - `tools/build_patch.sh` — End-to-end Rust -> LLVM bitcode -> C -> TriCore ELF -> `.stp` + patched `.bin` build script.
 - `patches/` — Generated custom `.stp` patch files.
 
@@ -56,7 +56,7 @@ make patch PATCH=my_patch TARGET=s50
 # (or TARGET=a05 STOCK=firmware/stock/<a05>.bin)
 ```
 
-## Scoom Patch (`.stp`) Injector CLI (`tools/stp`)
+## Scoom Patch (`.stp`) Injector CLI (`src/stp`)
 
 ```bash
 # Build the Rust stp CLI
@@ -70,6 +70,12 @@ cargo run --release -p stp -- inspect patches/swg.stp
 
 # Inject and dynamically relocate/stack multiple .stp patches into stock firmware
 cargo run --release -p stp -- inject patches/swg.stp -o build/patched.bin --emit-cal-map build/cal_map.json
+
+# Check whether one or more .stp patches are installed in a binary (supports relocated .stp v2)
+cargo run --release -p stp -- check patches/swg.stp --bin build/patched.bin
+
+# Cleanly remove one or more .stp patches from a binary without disturbing other stacked patches
+cargo run --release -p stp -- remove patches/swg.stp --bin build/patched.bin -o build/unpatched.bin
 
 # Create a .stp patch by diffing a modified binary against stock
 cargo run --release -p stp -- create build/custom.bin --stock firmware/stock/<stock>.bin --name my_patch --sw-id SCGA050 -o patches/my_patch.stp
