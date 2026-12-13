@@ -1070,11 +1070,15 @@ mod tests {
         //   Gear 1: 22,000 @ 3000 RPM (x[2]) -> 24,000 @ 3500 RPM (x[3])
         //   Gear 2: 26,000 @ 3000 RPM (x[2]) -> 28,000 @ 3500 RPM (x[3])
         //   Gear 3..=7: 32,000 @ 3000 RPM (x[2]) -> 36,000 @ 3500 RPM (x[3])
-        for x in 0..PUT_SP_X_LEN {
-            cal.put_sp_maps[1][1][x] = if x <= 2 { 22_000 } else { 24_000 };
-            cal.put_sp_maps[1][2][x] = if x <= 2 { 26_000 } else { 28_000 };
-            for g in 3..PUT_SP_Y_LEN {
-                cal.put_sp_maps[1][g][x] = if x <= 2 { 32_000 } else { 36_000 };
+        for (x, val) in cal.put_sp_maps[1][1].iter_mut().enumerate() {
+            *val = if x <= 2 { 22_000 } else { 24_000 };
+        }
+        for (x, val) in cal.put_sp_maps[1][2].iter_mut().enumerate() {
+            *val = if x <= 2 { 26_000 } else { 28_000 };
+        }
+        for gear_row in cal.put_sp_maps[1].iter_mut().skip(3) {
+            for (x, val) in gear_row.iter_mut().enumerate() {
+                *val = if x <= 2 { 32_000 } else { 36_000 };
             }
         }
 
