@@ -7,7 +7,8 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use crate::reloc::{
-    RelocDomain, SectionId, StpReloc, is_noop_tricore_reloc, validate_supported_reloc,
+    R_TRICORE_15REL, R_TRICORE_24REL, R_TRICORE_32REL, RelocDomain, SectionId, StpReloc,
+    is_noop_tricore_reloc, validate_supported_reloc,
 };
 
 const ELF_MAGIC: &[u8; 4] = b"\x7fELF";
@@ -373,8 +374,19 @@ pub fn parse_patch_elf(data: &[u8]) -> Result<ParsedPatchElf, String> {
             let _ = (&sym.name, sym.st_size, sym.st_info);
 
             // In ET_EXEC (`ld -q`), `sym.st_value` is the linked VMA; in ET_REL, it is
-            // section-relative (or 0 for STT_SECTION). Handle both uniformly!
-            let (domain, addend_or_addr) = if let Some(c) = &code
+            // section-relative (or 0 for STT_SECTION). Note that `tricore-elf-as` encodes
+            // intra-section local-label PC-relative branches (`jnz`, `jeq`, `j`) with
+            // `sym_idx == 0` (`SHN_UNDEF`) and `r_addend = target_pc - reloc_pc`.
+            let (domain, addend_or_addr) = if sym_idx == 0
+                && sym.st_shndx == 0
+                && matches!(r_type, R_TRICORE_15REL | R_TRICORE_24REL | R_TRICORE_32REL)
+            {
+                let same_domain = match sec_id {
+                    SectionId::CodeCave => RelocDomain::CodeCave,
+                    SectionId::CalCave => RelocDomain::CalCave,
+                };
+                (same_domain, (patch_offset as i64 + r_addend as i64) as i32)
+            } else if let Some(c) = &code
                 && sym.st_shndx == c.shndx
             {
                 let sym_sec_off = if e_type == ET_EXEC {
@@ -447,5 +459,36 @@ mod tests {
                 .iter()
                 .any(|s| s.name == "scoom_swg_axis2" && s.offset == 0x12)
         );
+    }
+
+    #[test]
+    fn parses_real_multimap_elf_and_local_pcrel_relocs_if_present() {
+        let p = Path::new("../../build/multimap/multimap.elf");
+        if !p.is_file() {
+            return;
+        }
+        let parsed = load_patch_elf(p).unwrap();
+        let code = parsed.code.expect("multimap.elf should have .text");
+        let cal = parsed.cal.expect("multimap.elf should have .cal_cave");
+        assert!(!code.bytes.is_empty());
+        assert_eq!(cal.bytes.len(), 1012);
+        assert!(
+            parsed
+                .exported_symbols
+                .iter()
+                .any(|s| s.name == "MULTIMAP_CAL"
+                    && s.section == SectionId::CalCave
+                    && s.size == 1012)
+        );
+        // Every 15-bit PC-relative branch relocation must resolve inside CodeCave (never ExternalFixed 0x0).
+        for r in &parsed.relocs {
+            if r.r_type == R_TRICORE_15REL {
+                assert_eq!(r.domain, RelocDomain::CodeCave);
+                assert!(
+                    r.addend_or_addr >= 0 && (r.addend_or_addr as usize) <= code.bytes.len(),
+                    "out-of-bounds local branch target: {r:?}"
+                );
+            }
+        }
     }
 }

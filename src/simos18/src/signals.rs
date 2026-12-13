@@ -141,6 +141,21 @@ impl<T: VolatileValue> RwRamVar<T> {
 pub type SrvAxisLookupU16Fn =
     unsafe extern "C" fn(axis_ptr: *const u16, distrib_out: *mut u8, x_u16_zext: u32);
 
+/// Stock Simos 18 / 18.10 2D `u16` bilinear map interpolation service function pointer type.
+///
+/// TriCore EABI: `(a4 = map_ptr, a5 = x_dist, a6 = y_dist) -> u16_zext in d2`.
+pub type SrvMap2dLookupU16Fn =
+    unsafe extern "C" fn(map_ptr: *const u16, x_dist: *const u8, y_dist: *const u8) -> u32;
+
+/// Zero-argument stock periodic ASW task function pointer type.
+pub type VoidTaskFn = unsafe extern "C" fn();
+
+/// Stock NVM load callback (`a4 = nvm_block_buf: *const u16`).
+pub type NvmLoadFn = unsafe extern "C" fn(nvm_buf: *const u16);
+
+/// Stock NVM store callback (`a4 = nvm_block_buf: *mut u16`).
+pub type NvmStoreFn = unsafe extern "C" fn(nvm_buf: *mut u16);
+
 /// Core engine operating-point RAM signals shared across Simos 18 & 18.10 ASWs.
 ///
 /// Whether a box stores these in `DSPR` (`0xD001xxxx` on Simos 18.1 `S50`) or
@@ -162,6 +177,87 @@ pub trait EngineSignals {
     }
 }
 
+/// Driver controls, gearbox state, and cluster tachometer RAM signals used by `multimap`.
+pub trait MultiMapSignals {
+    /// `gear` (`u8`) — Actual engaged gear (`0` = neutral, `1..=7` = forward gears).
+    const ACTUAL_GEAR: RoRamVar<u8>;
+    /// `pv_av_h` (`u16`) — Accelerator pedal activation (high resolution).
+    const PEDAL_PV_AV_H: RoRamVar<u16>;
+    /// `lv_bls` (`u8`) — Brake light switch active (`0` or `1`).
+    const BRAKE_SWITCH_BLS: RoRamVar<u8>;
+    /// `lv_can_crus_down` (`u8`) — Cruise control `-` / `DOWN` button.
+    const CRUISE_DOWN: RoRamVar<u8>;
+    /// `lv_can_crus_main` (`u8`) — Cruise control main switch on.
+    const CRUISE_MAIN: RoRamVar<u8>;
+    /// `lv_can_crus_off` (`u8`) — Cruise control `CANCEL` / `OFF` switch.
+    const CRUISE_OFF: RoRamVar<u8>;
+    /// `lv_can_crus_resu` (`u8`) — Cruise control `RESUME` button.
+    const CRUISE_RESU: RoRamVar<u8>;
+    /// `lv_can_crus_set` (`u8`) — Cruise control `SET` button.
+    const CRUISE_SET: RoRamVar<u8>;
+    /// `lv_can_crus_up` (`u8`) — Cruise control `+` / `UP` button.
+    const CRUISE_UP: RoRamVar<u8>;
+    /// `VLCSt_st_VW` (`u8`) — Cruise control state machine (`2` = active speed control).
+    const VLC_STATE: RoRamVar<u8>;
+    /// `NDispOptm_n_VW` (`u16`) — Dashboard tachometer engine speed (`0.25 RPM/LSB`).
+    const TACH_DISPLAY_N: RwRamVar<u16>;
+
+    #[inline(always)]
+    unsafe fn read_actual_gear() -> u8 {
+        unsafe { Self::ACTUAL_GEAR.read() }
+    }
+
+    #[inline(always)]
+    unsafe fn read_pedal_pv_av_h() -> u16 {
+        unsafe { Self::PEDAL_PV_AV_H.read() }
+    }
+
+    #[inline(always)]
+    unsafe fn read_brake_bls() -> bool {
+        unsafe { Self::BRAKE_SWITCH_BLS.read() != 0 }
+    }
+
+    #[inline(always)]
+    unsafe fn read_cruise_down() -> bool {
+        unsafe { Self::CRUISE_DOWN.read() != 0 }
+    }
+
+    #[inline(always)]
+    unsafe fn read_cruise_main() -> bool {
+        unsafe { Self::CRUISE_MAIN.read() != 0 }
+    }
+
+    #[inline(always)]
+    unsafe fn read_cruise_off() -> bool {
+        unsafe { Self::CRUISE_OFF.read() != 0 }
+    }
+
+    #[inline(always)]
+    unsafe fn read_cruise_resu() -> bool {
+        unsafe { Self::CRUISE_RESU.read() != 0 }
+    }
+
+    #[inline(always)]
+    unsafe fn read_cruise_set() -> bool {
+        unsafe { Self::CRUISE_SET.read() != 0 }
+    }
+
+    #[inline(always)]
+    unsafe fn read_cruise_up() -> bool {
+        unsafe { Self::CRUISE_UP.read() != 0 }
+    }
+
+    #[inline(always)]
+    unsafe fn read_vlc_state() -> u8 {
+        unsafe { Self::VLC_STATE.read() }
+    }
+
+    #[inline(always)]
+    unsafe fn write_tach_display_n(raw_quarter_rpm: u16) {
+        unsafe { Self::TACH_DISPLAY_N.write(raw_quarter_rpm) };
+    }
+}
+
 /// Stock ASW 1D axis lookup service capability.
 ///
 /// Only implement this trait for an ECU target after its exact function address and
@@ -175,6 +271,67 @@ pub trait AxisLookupAsw {
         let raw_fn = Self::SRV_AXIS_LOOKUP_U16_ADDR as *const ();
         let srv_lookup: SrvAxisLookupU16Fn = unsafe { core::mem::transmute(raw_fn) };
         unsafe { srv_lookup(axis_ptr, distrib_out, x as u32) };
+    }
+}
+
+/// Stock ASW 2D bilinear map lookup service capability.
+pub trait Map2dLookupAsw {
+    /// Verified PFLASH0 entry point of the stock 2D `u16` bilinear map interpolation helper.
+    const SRV_MAP_2D_LOOKUP_U16_ADDR: usize;
+
+    #[inline(always)]
+    unsafe fn srv_map_2d_lookup_u16(
+        map_ptr: *const u16,
+        x_dist: *const u8,
+        y_dist: *const u8,
+    ) -> u16 {
+        let raw_fn = Self::SRV_MAP_2D_LOOKUP_U16_ADDR as *const ();
+        let srv_lookup: SrvMap2dLookupU16Fn = unsafe { core::mem::transmute(raw_fn) };
+        (unsafe { srv_lookup(map_ptr, x_dist, y_dist) } & 0xFFFF) as u16
+    }
+}
+
+/// Verified stock ASW functions wrapped by `multimap` hooks (cruise, tach, NVM persistence).
+pub trait MultiMapAsw {
+    /// Stock 10 ms cruise-control evaluation routine intercepted by `scoom_mm_cruise_task`.
+    const STOCK_CRUISE_TASK_ADDR: usize;
+    /// Stock cluster tachometer routine (`NDispOptm`) intercepted by `scoom_mm_tach_display`.
+    const STOCK_TACH_DISPLAY_TASK_ADDR: usize;
+    /// Stock NVM load callback (`a4 = 104-byte block`, bytes `0..=39` used by stock).
+    const STOCK_NVM_LOAD_ADDR: usize;
+    /// Stock NVM store callback (`a4 = 104-byte block`, bytes `0..=39` used by stock).
+    const STOCK_NVM_STORE_ADDR: usize;
+    /// Stock NVM default/reset callback.
+    const STOCK_NVM_RESET_ADDR: usize;
+
+    #[inline(always)]
+    unsafe fn call_stock_cruise_task() {
+        let f: VoidTaskFn = unsafe { core::mem::transmute(Self::STOCK_CRUISE_TASK_ADDR) };
+        unsafe { f() };
+    }
+
+    #[inline(always)]
+    unsafe fn call_stock_tach_display_task() {
+        let f: VoidTaskFn = unsafe { core::mem::transmute(Self::STOCK_TACH_DISPLAY_TASK_ADDR) };
+        unsafe { f() };
+    }
+
+    #[inline(always)]
+    unsafe fn call_stock_nvm_load(nvm_buf: *const u16) {
+        let f: NvmLoadFn = unsafe { core::mem::transmute(Self::STOCK_NVM_LOAD_ADDR) };
+        unsafe { f(nvm_buf) };
+    }
+
+    #[inline(always)]
+    unsafe fn call_stock_nvm_store(nvm_buf: *mut u16) {
+        let f: NvmStoreFn = unsafe { core::mem::transmute(Self::STOCK_NVM_STORE_ADDR) };
+        unsafe { f(nvm_buf) };
+    }
+
+    #[inline(always)]
+    unsafe fn call_stock_nvm_reset() {
+        let f: VoidTaskFn = unsafe { core::mem::transmute(Self::STOCK_NVM_RESET_ADDR) };
+        unsafe { f() };
     }
 }
 

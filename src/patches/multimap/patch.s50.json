@@ -1,0 +1,47 @@
+{
+  "name": "multimap_s50",
+  "sw_id": "SC800S50",
+  "stock": "firmware/stock/5G0906259L__0002.bin",
+  "patch_ram": {
+    "address": "0xD000F900",
+    "max_size": "0x0300"
+  },
+  "hooks": [
+    {
+      "enabled": true,
+      "address": "0x8005F980",
+      "kind": "ptr32",
+      "target_symbol": "scoom_mm_nvm_load"
+    },
+    {
+      "enabled": true,
+      "address": "0x8005F984",
+      "kind": "ptr32",
+      "target_symbol": "scoom_mm_nvm_store"
+    },
+    {
+      "enabled": true,
+      "address": "0x8005F98C",
+      "kind": "ptr32",
+      "target_symbol": "scoom_mm_nvm_reset"
+    },
+    {
+      "enabled": true,
+      "address": "0x80190178",
+      "kind": "call",
+      "target_symbol": "scoom_mm_put_sp_lookup"
+    },
+    {
+      "enabled": true,
+      "address": "0x801DE5CA",
+      "kind": "call",
+      "target_symbol": "scoom_mm_cruise_task"
+    },
+    {
+      "enabled": true,
+      "address": "0x808B0EF4",
+      "kind": "call",
+      "target_symbol": "scoom_mm_tach_display"
+    }
+  ]
+}

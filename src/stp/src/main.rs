@@ -2324,4 +2324,57 @@ mod tests {
         remove_patches_from_buffer(&mut firmware, std::slice::from_ref(&patch_a), false).unwrap();
         assert_eq!(firmware, stock);
     }
+
+    #[test]
+    fn test_real_swg_and_multimap_stp_stacking_both_orders_if_present() {
+        let stock_path = Path::new("../../firmware/stock/5G0906259L__0002.bin");
+        let swg_path = Path::new("../../patches/swg.stp");
+        let mm_path = Path::new("../../patches/multimap.stp");
+        if !stock_path.is_file() || !swg_path.is_file() || !mm_path.is_file() {
+            return;
+        }
+
+        let stock = fs::read(stock_path).unwrap();
+        let swg = StpPatch::from_bytes(&fs::read(swg_path).unwrap()).unwrap();
+        let mm = StpPatch::from_bytes(&fs::read(mm_path).unwrap()).unwrap();
+
+        for order in [
+            &[swg.clone(), mm.clone()][..],
+            &[mm.clone(), swg.clone()][..],
+        ] {
+            let mut fw = stock.clone();
+            let placements = inject_patches_into_buffer(&mut fw, order, false, false).unwrap();
+            let cal_syms: Vec<&PlacedSymbol> = placements
+                .iter()
+                .flat_map(|p| p.symbols.iter())
+                .filter(|s| s.section == SectionId::CalCave)
+                .collect();
+            assert_eq!(cal_syms.len(), 1);
+            assert_eq!(cal_syms[0].name, "MULTIMAP_CAL");
+            assert_eq!(cal_syms[0].size, 1012);
+
+            // Verify initial X-axis (2000..=7500 RPM) and Y-axis (0..=7 gear) in placed CAL_CAVE
+            let cal_off = cal_syms[0].file_offset as usize;
+            let first_rpm = u16::from_le_bytes([fw[cal_off + 0x0C], fw[cal_off + 0x0D]]);
+            let last_rpm = u16::from_le_bytes([fw[cal_off + 0x22], fw[cal_off + 0x23]]);
+            let first_gear = u16::from_le_bytes([fw[cal_off + 0x24], fw[cal_off + 0x25]]);
+            let last_gear = u16::from_le_bytes([fw[cal_off + 0x32], fw[cal_off + 0x33]]);
+            let first_put_sp = u16::from_le_bytes([fw[cal_off + 0x34], fw[cal_off + 0x35]]);
+            assert_eq!((first_rpm, last_rpm), (2000, 7500));
+            assert_eq!((first_gear, last_gear), (0, 7));
+            assert_eq!(first_put_sp, 48_241);
+
+            assert_eq!(
+                check_patch_in_firmware(&fw, &swg).unwrap().status,
+                PatchStatus::Installed
+            );
+            assert_eq!(
+                check_patch_in_firmware(&fw, &mm).unwrap().status,
+                PatchStatus::Installed
+            );
+
+            remove_patches_from_buffer(&mut fw, order, false).unwrap();
+            assert_eq!(fw, stock);
+        }
+    }
 }
