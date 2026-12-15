@@ -1,0 +1,22 @@
+[package]
+name = "multimap"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Clean-room Multi-Map switching and per-map (N x gear) put_sp boost setpoint patch for Simos 18 / 18.10"
+
+[lib]
+name = "multimap"
+path = "src/lib.rs"
+
+[lints]
+workspace = true
+
+[features]
+default = ["target-s50"]
+target-s50 = ["simos18/target-s50"]
+target-a05 = ["simos18/target-a05"]
+
+[dependencies]
+simos18 = { path = "../../simos18", default-features = false }

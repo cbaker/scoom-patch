@@ -119,7 +119,22 @@ echo "=== [2/4] LLVM Bitcode -> C (llvm-cbe) ==="
 CBE_FILE_REL="build/${PATCH_NAME}/${PATCH_NAME}.cbe.c"
 LL_FILE_REL="build/${PATCH_NAME}/${PATCH_NAME}.ll"
 BC_FILE_REL="build/${PATCH_NAME}/${PATCH_NAME}.bc"
-run_tricore_tool llvm-cbe "${BC_FILE_REL}" -o "${CBE_FILE_REL}"
+
+# Lower LLVM 21+ `freeze` instructions before invoking `llvm-cbe` (`JuliaHubOSS/llvm-cbe`
+# does not lower `FreezeInst` and otherwise stalls when SimplifyCFG folds multi-selects).
+if [[ -f "${REPO_ROOT}/${LL_FILE_REL}" ]]; then
+    python3 - "${REPO_ROOT}/${LL_FILE_REL}" <<'PY'
+import pathlib, re, sys
+ll_path = pathlib.Path(sys.argv[1])
+ll_src = ll_path.read_text(encoding="utf-8")
+ll_src = re.sub(r"=\s*freeze\s+(i\d+)\s+([^\s,]+)", r"= or \1 \2, 0", ll_src)
+ll_src = re.sub(r"=\s*freeze\s+ptr\s+([^\s,]+)", r"= select i1 true, ptr \1, ptr null", ll_src)
+ll_path.write_text(ll_src, encoding="utf-8")
+PY
+    run_tricore_tool llvm-cbe "${LL_FILE_REL}" -o "${CBE_FILE_REL}"
+else
+    run_tricore_tool llvm-cbe "${BC_FILE_REL}" -o "${CBE_FILE_REL}"
+fi
 
 # 1. Strip hosted <stdlib.h>/<alloca.h>/<math.h> includes if llvm-cbe emitted them;
 #    tricore/cbe_compat.h supplies freestanding replacements.
