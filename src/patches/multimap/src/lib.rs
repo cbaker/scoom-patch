@@ -405,6 +405,40 @@ fn step_menu_open(s: &mut MultiMapState, cfg: SwitchConfig, inp: SwitchInputs) {
     }
 }
 
+/// Read switch-owned fields individually (avoids 128-bit volatile struct loads in `llvm-cbe`).
+#[inline(always)]
+unsafe fn read_switch_state(state: *const MultiMapState, active_map: u8) -> MultiMapState {
+    unsafe {
+        MultiMapState {
+            magic: STATE_MAGIC,
+            active_map,
+            pending_map: read_volatile(&raw const (*state).pending_map),
+            up_debounce: read_volatile(&raw const (*state).up_debounce),
+            down_debounce: read_volatile(&raw const (*state).down_debounce),
+            set_debounce: read_volatile(&raw const (*state).set_debounce),
+            entry_latched: read_volatile(&raw const (*state).entry_latched),
+            enter_hold_count: read_volatile(&raw const (*state).enter_hold_count),
+            menu_ticks: read_volatile(&raw const (*state).menu_ticks),
+            last_map_put_sp: 0,
+        }
+    }
+}
+
+/// Write back only switch-owned fields so `last_map_put_sp` is never clobbered.
+#[inline(always)]
+unsafe fn write_switch_state(state: *mut MultiMapState, s: &MultiMapState) {
+    unsafe {
+        write_volatile(&raw mut (*state).active_map, s.active_map);
+        write_volatile(&raw mut (*state).pending_map, s.pending_map);
+        write_volatile(&raw mut (*state).up_debounce, s.up_debounce);
+        write_volatile(&raw mut (*state).down_debounce, s.down_debounce);
+        write_volatile(&raw mut (*state).set_debounce, s.set_debounce);
+        write_volatile(&raw mut (*state).entry_latched, s.entry_latched);
+        write_volatile(&raw mut (*state).enter_hold_count, s.enter_hold_count);
+        write_volatile(&raw mut (*state).menu_ticks, s.menu_ticks);
+    }
+}
+
 /// Advance the 10 ms map-switching state machine by one tick.
 ///
 /// Returns `true` if the stock cruise-control task should execute on this tick, or `false`
@@ -423,8 +457,7 @@ pub unsafe fn step_switch_state(
         menu_timeout_ticks: unsafe { read_volatile(&raw const (*cal).menu_timeout_ticks) }.max(1),
     };
 
-    let mut s = unsafe { read_volatile(state) };
-    s.active_map = active_map;
+    let mut s = unsafe { read_switch_state(state, active_map) };
     let was_in_menu = s.menu_ticks > 0;
 
     if was_in_menu {
@@ -433,17 +466,7 @@ pub unsafe fn step_switch_state(
         step_menu_closed(&mut s, cfg, inp);
     }
 
-    // Write back only switch-owned fields so `last_map_put_sp` is never clobbered.
-    unsafe {
-        write_volatile(&raw mut (*state).active_map, s.active_map);
-        write_volatile(&raw mut (*state).pending_map, s.pending_map);
-        write_volatile(&raw mut (*state).up_debounce, s.up_debounce);
-        write_volatile(&raw mut (*state).down_debounce, s.down_debounce);
-        write_volatile(&raw mut (*state).set_debounce, s.set_debounce);
-        write_volatile(&raw mut (*state).entry_latched, s.entry_latched);
-        write_volatile(&raw mut (*state).enter_hold_count, s.enter_hold_count);
-        write_volatile(&raw mut (*state).menu_ticks, s.menu_ticks);
-    }
+    unsafe { write_switch_state(state, &s) };
 
     // Suppress stock cruise buttons during selection unless speed control is already active.
     let menu_active = was_in_menu || s.menu_ticks > 0;
