@@ -2351,15 +2351,15 @@ mod tests {
                 .collect();
             assert_eq!(cal_syms.len(), 1);
             assert_eq!(cal_syms[0].name, "MULTIMAP_CAL");
-            assert_eq!(cal_syms[0].size, 1012);
+            assert_eq!(cal_syms[0].size, 1010);
 
             // Verify initial X-axis (2000..=7500 RPM) and Y-axis (0..=7 gear) in placed CAL_CAVE
             let cal_off = cal_syms[0].file_offset as usize;
-            let first_rpm = u16::from_le_bytes([fw[cal_off + 0x0C], fw[cal_off + 0x0D]]);
-            let last_rpm = u16::from_le_bytes([fw[cal_off + 0x22], fw[cal_off + 0x23]]);
-            let first_gear = u16::from_le_bytes([fw[cal_off + 0x24], fw[cal_off + 0x25]]);
-            let last_gear = u16::from_le_bytes([fw[cal_off + 0x32], fw[cal_off + 0x33]]);
-            let first_put_sp = u16::from_le_bytes([fw[cal_off + 0x34], fw[cal_off + 0x35]]);
+            let first_rpm = u16::from_le_bytes([fw[cal_off + 0x0A], fw[cal_off + 0x0B]]);
+            let last_rpm = u16::from_le_bytes([fw[cal_off + 0x20], fw[cal_off + 0x21]]);
+            let first_gear = u16::from_le_bytes([fw[cal_off + 0x22], fw[cal_off + 0x23]]);
+            let last_gear = u16::from_le_bytes([fw[cal_off + 0x30], fw[cal_off + 0x31]]);
+            let first_put_sp = u16::from_le_bytes([fw[cal_off + 0x32], fw[cal_off + 0x33]]);
             assert_eq!((first_rpm, last_rpm), (2000, 7500));
             assert_eq!((first_gear, last_gear), (0, 7));
             assert_eq!(first_put_sp, 48_241);

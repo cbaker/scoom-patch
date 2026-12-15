@@ -15,12 +15,8 @@ pub struct A05;
 pub mod ram {
     /// `put_sp` (`u16`) — Pressure upstream of throttle setpoint (`prs_up_thr` control).
     pub const PUT_SP_ADDR: usize = 0xB000_967A;
-    /// `pv_av_h` (`u16`) — Accelerator pedal position (high resolution).
-    pub const PEDAL_PV_AV_H_ADDR: usize = 0xB000_984C;
     /// `n` (`u16`) — Engine speed (RPM).
     pub const ENGINE_SPEED_N_ADDR: usize = 0xB000_9C7C;
-    /// `lv_bls` (`u8`) — Brake light switch active.
-    pub const BRAKE_SWITCH_BLS_ADDR: usize = 0xD000_065A;
     /// `lv_can_crus_down` (`u8`) — Cruise control `DOWN` / `-` switch.
     pub const CRUISE_DOWN_ADDR: usize = 0xD001_5D9E;
     /// `lv_can_crus_main` (`u8`) — Cruise control main switch on.
@@ -48,8 +44,6 @@ impl EngineSignals for A05 {
 
 impl MultiMapSignals for A05 {
     const ACTUAL_GEAR: RoRamVar<u8> = RoRamVar::new(ram::ACTUAL_GEAR_ADDR);
-    const PEDAL_PV_AV_H: RoRamVar<u16> = RoRamVar::new(ram::PEDAL_PV_AV_H_ADDR);
-    const BRAKE_SWITCH_BLS: RoRamVar<u8> = RoRamVar::new(ram::BRAKE_SWITCH_BLS_ADDR);
     const CRUISE_DOWN: RoRamVar<u8> = RoRamVar::new(ram::CRUISE_DOWN_ADDR);
     const CRUISE_MAIN: RoRamVar<u8> = RoRamVar::new(ram::CRUISE_MAIN_ADDR);
     const CRUISE_OFF: RoRamVar<u8> = RoRamVar::new(ram::CRUISE_OFF_ADDR);

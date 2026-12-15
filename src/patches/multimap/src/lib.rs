@@ -3,16 +3,14 @@
 //!
 //! ## Scope
 //! 1. **Map Switching (5 switchable slots, persisted in NVM)**:
-//!    - Driver enters the map-select menu by holding the configured trigger for
+//!    - Driver enters the map-select menu by holding the configured cruise stalk button for
 //!      `enter_hold_ticks` (default 2.0 s / 200 ticks at 10 ms):
 //!      - `0` (default): Cruise `CANCEL` / `OFF` (`lv_can_crus_off`)
 //!      - `1`: Cruise `RESUME` (`lv_can_crus_resu`)
-//!      - `2`: Engine off (`n == 0`) + accelerator pedal `pv_av_h >= pedal_enter_thd`
 //!    - While the menu is active (`menu_ticks > 0`):
 //!      - Dashboard tachometer (`NDispOptm_n_VW`) displays `(pending_map + 1) * 1000 RPM`
 //!        (`1000..=5000 RPM` for Maps `1..=5`).
-//!      - Cruise `+` (`lv_can_crus_up`) increments `pending_map` (in engine-off pedal mode,
-//!        tapping the brake `lv_bls` cycles `1 -> 2 -> ... -> N -> 1`).
+//!      - Cruise `+` (`lv_can_crus_up`) increments `pending_map`.
 //!      - Cruise `-` (`lv_can_crus_down`) decrements `pending_map`.
 //!      - Cruise `SET` (`lv_can_crus_set`) immediately confirms `pending_map`, or releasing
 //!        controls for `menu_timeout_ticks` (default 3.0 s) auto-commits `pending_map`.
@@ -67,9 +65,8 @@ const VLC_STATE_ACTIVE_CONTROL: u8 = 2;
 /// Menu entry trigger selection (`MultiMapCal::switch_trigger`).
 pub const TRIGGER_CRUISE_CANCEL: u8 = 0;
 pub const TRIGGER_CRUISE_RESUME: u8 = 1;
-pub const TRIGGER_ENGINE_OFF_PEDAL: u8 = 2;
 
-/// Flash-resident (`CAL_CAVE`) calibration block for `multimap` (`1012` bytes, zero padding).
+/// Flash-resident (`CAL_CAVE`) calibration block for `multimap` (`1010` bytes, zero padding).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MultiMapCal {
@@ -77,7 +74,7 @@ pub struct MultiMapCal {
     pub map_count: u8,
     /// Fallback/initial map index (`0..map_count - 1`, default `0` = Map 1).
     pub default_map: u8,
-    /// Menu entry trigger (`0` = Cruise Cancel, `1` = Cruise Resume, `2` = Engine-off WOT pedal).
+    /// Menu entry trigger (`0` = Cruise Cancel, `1` = Cruise Resume).
     pub switch_trigger: u8,
     /// Button debounce threshold in 10 ms ticks (default `5` = 50 ms).
     pub debounce_ticks: u8,
@@ -85,8 +82,6 @@ pub struct MultiMapCal {
     pub enter_hold_ticks: u16,
     /// Menu auto-commit timeout in 10 ms ticks (default `300` = 3.0 s).
     pub menu_timeout_ticks: u16,
-    /// Accelerator pedal (`pv_av_h`) threshold for `TRIGGER_ENGINE_OFF_PEDAL` (default `512`).
-    pub pedal_enter_thd: u16,
     /// Cluster tachometer step per 1-based map slot (`NDispOptm_n_VW`, default `4064` ≈ 1000 RPM).
     pub tach_step_raw: u16,
     /// Shared 12-point X axis: engine speed `N` in RPM (`1.0 RPM/LSB`).
@@ -106,7 +101,6 @@ impl MultiMapCal {
             debounce_ticks: 5,
             enter_hold_ticks: 200,
             menu_timeout_ticks: 300,
-            pedal_enter_thd: 512,
             tach_step_raw: DEFAULT_TACH_STEP_RAW,
             put_sp_x_n_rpm: [
                 2000, 2500, 3000, 3500, 4000, 4500, 5000, 5500, 6000, 6500, 7000, 7500,
@@ -187,12 +181,9 @@ pub static MULTIMAP_CAL: MultiMapCal = MultiMapCal::default_cal();
 #[unsafe(no_mangle)]
 pub static MULTIMAP_STATE: StateCell = StateCell::new(MultiMapState::zeroed());
 
-/// Snapshot of live driver inputs sampled on each 10 ms cruise task tick.
+/// Snapshot of live cruise-stalk inputs sampled on each 10 ms cruise task tick.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SwitchInputs {
-    pub rpm_n: u16,
-    pub pedal_pv_av_h: u16,
-    pub brake_bls: bool,
     pub cruise_off: bool,
     pub cruise_resu: bool,
     pub cruise_set: bool,
@@ -349,13 +340,11 @@ pub unsafe fn step_switch_state(
     let debounce_thd = unsafe { read_volatile(&raw const (*cal).debounce_ticks) }.clamp(1, 250);
     let enter_hold_thd = unsafe { read_volatile(&raw const (*cal).enter_hold_ticks) }.max(1);
     let menu_timeout = unsafe { read_volatile(&raw const (*cal).menu_timeout_ticks) }.max(1);
-    let pedal_thd = unsafe { read_volatile(&raw const (*cal).pedal_enter_thd) };
 
-    let pedal_mode_ready = trigger_mode == TRIGGER_ENGINE_OFF_PEDAL && inp.rpm_n == 0;
-    let entry_pressed = match trigger_mode {
-        TRIGGER_CRUISE_RESUME => inp.cruise_resu,
-        TRIGGER_ENGINE_OFF_PEDAL => pedal_mode_ready && inp.pedal_pv_av_h >= pedal_thd,
-        _ => inp.cruise_off,
+    let entry_pressed = if trigger_mode == TRIGGER_CRUISE_RESUME {
+        inp.cruise_resu
+    } else {
+        inp.cruise_off
     };
 
     let mut menu_ticks = unsafe { read_volatile(&raw const (*state).menu_ticks) };
@@ -367,7 +356,6 @@ pub unsafe fn step_switch_state(
         if entry_pressed {
             hold = hold.saturating_add(1);
             if hold >= enter_hold_thd {
-                let up_held = inp.cruise_up || (pedal_mode_ready && inp.brake_bls);
                 unsafe {
                     write_volatile(&raw mut (*state).pending_map, active_map);
                     write_volatile(&raw mut (*state).menu_ticks, menu_timeout);
@@ -376,7 +364,7 @@ pub unsafe fn step_switch_state(
                     // Latch only buttons already held at entry so fresh presses respond on the next tick.
                     write_volatile(
                         &raw mut (*state).up_debounce,
-                        if up_held { DEBOUNCE_LATCHED } else { 0 },
+                        if inp.cruise_up { DEBOUNCE_LATCHED } else { 0 },
                     );
                     write_volatile(
                         &raw mut (*state).down_debounce,
@@ -414,19 +402,10 @@ pub unsafe fn step_switch_state(
         let mut down_deb = unsafe { read_volatile(&raw const (*state).down_debounce) };
         let mut set_deb = unsafe { read_volatile(&raw const (*state).set_debounce) };
 
-        let brake_step = pedal_mode_ready && inp.brake_bls;
-        let up_pressed = inp.cruise_up || brake_step;
         let mut stepped = false;
 
-        if poll_debounced_edge(&mut up_deb, up_pressed, debounce_thd) {
-            if brake_step && !inp.cruise_up {
-                // Single-pedal brake tap cycles 0 -> 1 -> ... -> map_count - 1 -> 0.
-                pending = if pending + 1 < map_count {
-                    pending + 1
-                } else {
-                    0
-                };
-            } else if pending + 1 < map_count {
+        if poll_debounced_edge(&mut up_deb, inp.cruise_up, debounce_thd) {
+            if pending + 1 < map_count {
                 pending += 1;
             }
             menu_ticks = menu_timeout;
@@ -555,15 +534,12 @@ pub unsafe fn run_nvm_reset<T: MultiMapAsw>(state: *mut MultiMapState, cal: *con
 
 /// Target-generic 10 ms cruise-stalk map-switching hook over any Simos 18 / 18.10 `T`.
 #[inline(always)]
-pub unsafe fn run_cruise_task<T: EngineSignals + MultiMapSignals + MultiMapAsw>(
+pub unsafe fn run_cruise_task<T: MultiMapSignals + MultiMapAsw>(
     state: *mut MultiMapState,
     cal: *const MultiMapCal,
 ) {
     let inputs = unsafe {
         SwitchInputs {
-            rpm_n: T::read_engine_speed_n(),
-            pedal_pv_av_h: T::read_pedal_pv_av_h(),
-            brake_bls: T::read_brake_bls(),
             cruise_off: T::read_cruise_off(),
             cruise_resu: T::read_cruise_resu(),
             cruise_set: T::read_cruise_set(),
@@ -672,8 +648,6 @@ mod tests {
     thread_local! {
         static MOCK_RPM: Cell<u16> = const { Cell::new(3500) };
         static MOCK_GEAR: Cell<u8> = const { Cell::new(3) };
-        static MOCK_PEDAL: Cell<u16> = const { Cell::new(0) };
-        static MOCK_BRAKE: Cell<bool> = const { Cell::new(false) };
         static MOCK_CRUISE_OFF: Cell<bool> = const { Cell::new(false) };
         static MOCK_CRUISE_RESU: Cell<bool> = const { Cell::new(false) };
         static MOCK_CRUISE_SET: Cell<bool> = const { Cell::new(false) };
@@ -703,8 +677,6 @@ mod tests {
 
     impl MultiMapSignals for MockEcu {
         const ACTUAL_GEAR: RoRamVar<u8> = RoRamVar::new(0);
-        const PEDAL_PV_AV_H: RoRamVar<u16> = RoRamVar::new(0);
-        const BRAKE_SWITCH_BLS: RoRamVar<u8> = RoRamVar::new(0);
         const CRUISE_DOWN: RoRamVar<u8> = RoRamVar::new(0);
         const CRUISE_MAIN: RoRamVar<u8> = RoRamVar::new(0);
         const CRUISE_OFF: RoRamVar<u8> = RoRamVar::new(0);
@@ -716,12 +688,6 @@ mod tests {
 
         unsafe fn read_actual_gear() -> u8 {
             MOCK_GEAR.with(Cell::get)
-        }
-        unsafe fn read_pedal_pv_av_h() -> u16 {
-            MOCK_PEDAL.with(Cell::get)
-        }
-        unsafe fn read_brake_bls() -> bool {
-            MOCK_BRAKE.with(Cell::get)
         }
         unsafe fn read_cruise_down() -> bool {
             MOCK_CRUISE_DOWN.with(Cell::get)
@@ -790,8 +756,6 @@ mod tests {
     fn reset_mocks() {
         MOCK_RPM.with(|c| c.set(2200));
         MOCK_GEAR.with(|c| c.set(3));
-        MOCK_PEDAL.with(|c| c.set(0));
-        MOCK_BRAKE.with(|c| c.set(false));
         MOCK_CRUISE_OFF.with(|c| c.set(false));
         MOCK_CRUISE_RESU.with(|c| c.set(false));
         MOCK_CRUISE_SET.with(|c| c.set(false));
@@ -810,18 +774,17 @@ mod tests {
 
     #[test]
     fn binary_layout_of_cal_and_state_is_packed_and_xdf_stable() {
-        assert_eq!(size_of::<MultiMapCal>(), 1012);
+        assert_eq!(size_of::<MultiMapCal>(), 1010);
         assert_eq!(offset_of!(MultiMapCal, map_count), 0x00);
         assert_eq!(offset_of!(MultiMapCal, default_map), 0x01);
         assert_eq!(offset_of!(MultiMapCal, switch_trigger), 0x02);
         assert_eq!(offset_of!(MultiMapCal, debounce_ticks), 0x03);
         assert_eq!(offset_of!(MultiMapCal, enter_hold_ticks), 0x04);
         assert_eq!(offset_of!(MultiMapCal, menu_timeout_ticks), 0x06);
-        assert_eq!(offset_of!(MultiMapCal, pedal_enter_thd), 0x08);
-        assert_eq!(offset_of!(MultiMapCal, tach_step_raw), 0x0A);
-        assert_eq!(offset_of!(MultiMapCal, put_sp_x_n_rpm), 0x0C);
-        assert_eq!(offset_of!(MultiMapCal, put_sp_y_gear), 0x24);
-        assert_eq!(offset_of!(MultiMapCal, put_sp_maps), 0x34);
+        assert_eq!(offset_of!(MultiMapCal, tach_step_raw), 0x08);
+        assert_eq!(offset_of!(MultiMapCal, put_sp_x_n_rpm), 0x0A);
+        assert_eq!(offset_of!(MultiMapCal, put_sp_y_gear), 0x22);
+        assert_eq!(offset_of!(MultiMapCal, put_sp_maps), 0x32);
 
         assert_eq!(size_of::<MultiMapState>(), 16);
         assert_eq!(offset_of!(MultiMapState, magic), 0x00);
@@ -1009,46 +972,28 @@ mod tests {
     }
 
     #[test]
-    fn active_vlc_cruise_control_is_not_interrupted_and_engine_off_pedal_mode_wraps() {
+    fn active_vlc_cruise_control_is_not_interrupted_while_menu_open() {
         reset_mocks();
         let mut cal = MultiMapCal::default_cal();
-        cal.map_count = 3;
-        cal.switch_trigger = TRIGGER_ENGINE_OFF_PEDAL;
         cal.enter_hold_ticks = 4;
-        cal.debounce_ticks = 2;
         cal.menu_timeout_ticks = 30;
-        cal.pedal_enter_thd = 500;
 
         let mut state = MultiMapState::zeroed();
 
-        // Engine running (`n = 2200`) -> full pedal must NEVER enter engine-off menu!
-        MOCK_RPM.with(|c| c.set(2200));
-        MOCK_PEDAL.with(|c| c.set(900));
-        for _ in 0..10 {
-            unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
-        }
-        assert_eq!(state.menu_ticks, 0);
-
-        // Engine off (`n = 0`) + pedal >= 500 -> opens menu, brake taps wrap 0 -> 1 -> 2 -> 0!
-        MOCK_RPM.with(|c| c.set(0));
+        // Open menu via Cruise Cancel hold while cruise speed regulation is inactive.
+        MOCK_CRUISE_OFF.with(|c| c.set(true));
         for _ in 0..4 {
             unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
         }
         assert!(state.menu_ticks > 0);
-        MOCK_PEDAL.with(|c| c.set(0));
+        MOCK_CRUISE_OFF.with(|c| c.set(false));
+
+        // While VLC speed regulation is inactive, stock cruise task is suppressed.
+        let calls_inactive = MOCK_CRUISE_CALLS.with(Cell::get);
         unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
+        assert_eq!(MOCK_CRUISE_CALLS.with(Cell::get), calls_inactive);
 
-        for expected in [1u8, 2, 0] {
-            MOCK_BRAKE.with(|c| c.set(true));
-            for _ in 0..2 {
-                unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
-            }
-            assert_eq!(state.pending_map, expected);
-            MOCK_BRAKE.with(|c| c.set(false));
-            unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
-        }
-
-        // Verify stock cruise task still runs if VLC speed regulation is active (VLCSt == 2 & main).
+        // When VLC speed regulation is active (VLCSt == 2 & main), stock cruise task still runs.
         MOCK_VLC_STATE.with(|c| c.set(VLC_STATE_ACTIVE_CONTROL));
         MOCK_CRUISE_MAIN.with(|c| c.set(true));
         let before = MOCK_CRUISE_CALLS.with(Cell::get);

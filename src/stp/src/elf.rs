@@ -478,7 +478,7 @@ mod tests {
                 .iter()
                 .any(|s| s.name == "MULTIMAP_CAL"
                     && s.section == SectionId::CalCave
-                    && s.size == 1012)
+                    && s.size == 1010)
         );
         // Every 15-bit PC-relative branch relocation must resolve inside CodeCave (never ExternalFixed 0x0).
         for r in &parsed.relocs {

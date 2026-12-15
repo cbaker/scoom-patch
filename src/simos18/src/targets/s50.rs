@@ -14,8 +14,6 @@ pub struct S50;
 /// Verified RAM variables in DSPR (`SC800S50` matches `SC8S5031_C_OEM.a2l` 1:1).
 /// Do NOT write to unverified RAM on a live ECU.
 pub mod ram {
-    /// `lv_bls` (`u8`) — Brake light switch active.
-    pub const BRAKE_SWITCH_BLS_ADDR: usize = 0xD000_0C02;
     /// `lv_can_crus_down` (`u8`) — Cruise control `DOWN` / `-` switch.
     pub const CRUISE_DOWN_ADDR: usize = 0xD000_EEDD;
     /// `lv_can_crus_main` (`u8`) — Cruise control main switch on.
@@ -32,8 +30,6 @@ pub mod ram {
     pub const ACTUAL_GEAR_ADDR: usize = 0xD000_F39A;
     /// `put_sp` (`u16`) — Pressure upstream of throttle setpoint (`prs_up_thr` control).
     pub const PUT_SP_ADDR: usize = 0xD001_1EEE;
-    /// `pv_av_h` (`u16`) — Accelerator pedal position (high resolution).
-    pub const PEDAL_PV_AV_H_ADDR: usize = 0xD001_2028;
     /// `n` (`u16`) — Engine speed (RPM).
     pub const ENGINE_SPEED_N_ADDR: usize = 0xD001_2400;
     /// `NDispOptm_n_VW` (`u16`) — Dashboard tachometer engine speed (`0.25 RPM/LSB`).
@@ -69,8 +65,6 @@ impl EngineSignals for S50 {
 
 impl MultiMapSignals for S50 {
     const ACTUAL_GEAR: RoRamVar<u8> = RoRamVar::new(ram::ACTUAL_GEAR_ADDR);
-    const PEDAL_PV_AV_H: RoRamVar<u16> = RoRamVar::new(ram::PEDAL_PV_AV_H_ADDR);
-    const BRAKE_SWITCH_BLS: RoRamVar<u8> = RoRamVar::new(ram::BRAKE_SWITCH_BLS_ADDR);
     const CRUISE_DOWN: RoRamVar<u8> = RoRamVar::new(ram::CRUISE_DOWN_ADDR);
     const CRUISE_MAIN: RoRamVar<u8> = RoRamVar::new(ram::CRUISE_MAIN_ADDR);
     const CRUISE_OFF: RoRamVar<u8> = RoRamVar::new(ram::CRUISE_OFF_ADDR);

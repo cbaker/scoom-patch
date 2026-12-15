@@ -181,10 +181,6 @@ pub trait EngineSignals {
 pub trait MultiMapSignals {
     /// `gear` (`u8`) — Actual engaged gear (`0` = neutral, `1..=7` = forward gears).
     const ACTUAL_GEAR: RoRamVar<u8>;
-    /// `pv_av_h` (`u16`) — Accelerator pedal activation (high resolution).
-    const PEDAL_PV_AV_H: RoRamVar<u16>;
-    /// `lv_bls` (`u8`) — Brake light switch active (`0` or `1`).
-    const BRAKE_SWITCH_BLS: RoRamVar<u8>;
     /// `lv_can_crus_down` (`u8`) — Cruise control `-` / `DOWN` button.
     const CRUISE_DOWN: RoRamVar<u8>;
     /// `lv_can_crus_main` (`u8`) — Cruise control main switch on.
@@ -205,16 +201,6 @@ pub trait MultiMapSignals {
     #[inline(always)]
     unsafe fn read_actual_gear() -> u8 {
         unsafe { Self::ACTUAL_GEAR.read() }
-    }
-
-    #[inline(always)]
-    unsafe fn read_pedal_pv_av_h() -> u16 {
-        unsafe { Self::PEDAL_PV_AV_H.read() }
-    }
-
-    #[inline(always)]
-    unsafe fn read_brake_bls() -> bool {
-        unsafe { Self::BRAKE_SWITCH_BLS.read() != 0 }
     }
 
     #[inline(always)]
