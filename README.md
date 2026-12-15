@@ -69,7 +69,8 @@ cargo run --release -p stp -- find-cave --stock firmware/stock/5G0906259L__0002.
 cargo run --release -p stp -- inspect patches/swg.stp
 
 # Inject and dynamically relocate/stack multiple .stp patches into stock firmware
-cargo run --release -p stp -- inject patches/swg.stp -o build/patched.bin --emit-cal-map build/cal_map.json
+# (automatically emits build/patched.xdf when any patch has CAL_CAVE data; use --emit-xdf / --emit-xml / --no-xdf to customize)
+cargo run --release -p stp -- inject patches/swg.stp patches/multimap.stp -o build/patched.bin --emit-xml build/patched.xml --emit-cal-map build/cal_map.json
 
 # Check whether one or more .stp patches are installed in a binary (supports relocated .stp v2)
 cargo run --release -p stp -- check patches/swg.stp --bin build/patched.bin

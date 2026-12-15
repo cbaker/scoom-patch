@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
+use crate::caldef::{CalDataType, CalDefKind};
 use crate::cave::{DEFAULT_PATCH_RAM_LENGTH, DEFAULT_PATCH_RAM_ORIGIN};
 
 /// Cave placement policy in `patch.<target>.json`.
@@ -83,6 +84,42 @@ pub struct HookSpec {
 }
 
 #[derive(Debug, Clone)]
+pub enum AxisSpecManifest {
+    Ref(String),
+    Inline {
+        symbol: Option<String>,
+        offset: u32,
+        data_type: CalDataType,
+        count: Option<u16>,
+        units: String,
+        equation: String,
+        decimals: u8,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct CalDefManifest {
+    pub id: Option<String>,
+    pub kind: CalDefKind,
+    pub name: String,
+    pub description: String,
+    pub category: String,
+    pub symbol: Option<String>,
+    pub offset: u32,
+    pub data_type: CalDataType,
+    pub rows: u16,
+    pub cols: u16,
+    pub col_major: bool,
+    pub units: String,
+    pub equation: String,
+    pub decimals: u8,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    pub x_axis: Option<AxisSpecManifest>,
+    pub y_axis: Option<AxisSpecManifest>,
+}
+
+#[derive(Debug, Clone)]
 pub struct PatchManifest {
     pub name: String,
     pub sw_id: String,
@@ -91,6 +128,7 @@ pub struct PatchManifest {
     pub cal_cave: CavePolicy,
     pub patch_ram: RamSpec,
     pub hooks: Vec<HookSpec>,
+    pub cal_defs: Vec<CalDefManifest>,
 }
 
 pub fn parse_u32_auto(s: &str) -> Result<u32, String> {
@@ -164,6 +202,16 @@ impl JsonVal {
             _ => Err("expected integer or hex string".into()),
         }
     }
+    fn as_f64(&self) -> Result<f64, String> {
+        match self {
+            JsonVal::Num(n) => Ok(*n),
+            JsonVal::Str(s) => s
+                .trim()
+                .parse::<f64>()
+                .map_err(|e| format!("invalid number '{s}': {e}")),
+            _ => Err("expected number".into()),
+        }
+    }
 }
 
 struct JsonParser<'a> {
@@ -222,12 +270,15 @@ impl<'a> JsonParser<'a> {
             return Err(format!("expected '\"' at {}", self.pos));
         }
         self.pos += 1;
-        let mut out = String::new();
+        let mut out = Vec::new();
         while self.pos < self.bytes.len() {
             let b = self.bytes[self.pos];
             self.pos += 1;
             match b {
-                b'"' => return Ok(out),
+                b'"' => {
+                    return String::from_utf8(out)
+                        .map_err(|e| format!("invalid UTF-8 in JSON string: {e}"));
+                }
                 b'\\' => {
                     if self.pos >= self.bytes.len() {
                         return Err("unterminated JSON escape".into());
@@ -235,16 +286,16 @@ impl<'a> JsonParser<'a> {
                     let esc = self.bytes[self.pos];
                     self.pos += 1;
                     match esc {
-                        b'"' => out.push('"'),
-                        b'\\' => out.push('\\'),
-                        b'/' => out.push('/'),
-                        b'n' => out.push('\n'),
-                        b'r' => out.push('\r'),
-                        b't' => out.push('\t'),
-                        _ => out.push(esc as char),
+                        b'"' => out.push(b'"'),
+                        b'\\' => out.push(b'\\'),
+                        b'/' => out.push(b'/'),
+                        b'n' => out.push(b'\n'),
+                        b'r' => out.push(b'\r'),
+                        b't' => out.push(b'\t'),
+                        _ => out.push(esc),
                     }
                 }
-                c => out.push(c as char),
+                c => out.push(c),
             }
         }
         Err("unterminated JSON string".into())
@@ -363,6 +414,217 @@ fn parse_ram_spec(obj: &HashMap<String, JsonVal>, key: &str) -> Result<RamSpec, 
     Ok(RamSpec { address, max_size })
 }
 
+fn parse_axis_manifest(val: &JsonVal, field: &str) -> Result<AxisSpecManifest, String> {
+    if let Some(ref_id) = val.as_str() {
+        return Ok(AxisSpecManifest::Ref(ref_id.to_string()));
+    }
+    let m = val
+        .as_obj()
+        .ok_or_else(|| format!("'{field}' must be a string reference or JSON object"))?;
+    if let Some(ref_id) = m.get("ref").and_then(JsonVal::as_str) {
+        return Ok(AxisSpecManifest::Ref(ref_id.to_string()));
+    }
+    let symbol = m
+        .get("symbol")
+        .and_then(JsonVal::as_str)
+        .map(str::to_string);
+    let offset = match m.get("offset") {
+        Some(v) => v.as_u32()?,
+        None => 0,
+    };
+    let data_type = m
+        .get("type")
+        .and_then(JsonVal::as_str)
+        .ok_or_else(|| format!("inline '{field}' missing required 'type'"))
+        .and_then(CalDataType::parse)?;
+    let count = match m.get("count") {
+        Some(v) => {
+            let n = v.as_u32()?;
+            Some(u16::try_from(n).map_err(|_| format!("'{field}.count' out of u16 range"))?)
+        }
+        None => None,
+    };
+    let units = m
+        .get("units")
+        .and_then(JsonVal::as_str)
+        .unwrap_or("")
+        .to_string();
+    let equation = m
+        .get("equation")
+        .and_then(JsonVal::as_str)
+        .unwrap_or("X")
+        .to_string();
+    let decimals = match m.get("decimals") {
+        Some(v) => {
+            u8::try_from(v.as_u32()?).map_err(|_| format!("'{field}.decimals' out of u8 range"))?
+        }
+        None => {
+            if equation == "X" {
+                0
+            } else {
+                2
+            }
+        }
+    };
+    Ok(AxisSpecManifest::Inline {
+        symbol,
+        offset,
+        data_type,
+        count,
+        units,
+        equation,
+        decimals,
+    })
+}
+
+fn parse_cal_defs(obj: &HashMap<String, JsonVal>) -> Result<Vec<CalDefManifest>, String> {
+    let Some(val) = obj.get("cal_defs") else {
+        return Ok(Vec::new());
+    };
+    let arr = val
+        .as_arr()
+        .ok_or_else(|| "'cal_defs' must be a JSON array".to_string())?;
+
+    let mut defs = Vec::with_capacity(arr.len());
+    for (idx, item) in arr.iter().enumerate() {
+        let m = item
+            .as_obj()
+            .ok_or_else(|| format!("cal_defs[{idx}] must be a JSON object"))?;
+        let id = m.get("id").and_then(JsonVal::as_str).map(str::to_string);
+        let kind = m
+            .get("kind")
+            .and_then(JsonVal::as_str)
+            .ok_or_else(|| format!("cal_defs[{idx}] missing required 'kind'"))
+            .and_then(CalDefKind::parse)?;
+        let name = m
+            .get("name")
+            .and_then(JsonVal::as_str)
+            .ok_or_else(|| format!("cal_defs[{idx}] missing required 'name'"))?
+            .to_string();
+        let description = m
+            .get("description")
+            .and_then(JsonVal::as_str)
+            .unwrap_or("")
+            .to_string();
+        let category = m
+            .get("category")
+            .and_then(JsonVal::as_str)
+            .unwrap_or("")
+            .to_string();
+        let symbol = m
+            .get("symbol")
+            .and_then(JsonVal::as_str)
+            .map(str::to_string);
+        let offset = match m.get("offset") {
+            Some(v) => v.as_u32()?,
+            None => 0,
+        };
+        let data_type = m
+            .get("type")
+            .and_then(JsonVal::as_str)
+            .ok_or_else(|| format!("cal_defs[{idx}] ('{name}') missing required 'type'"))
+            .and_then(CalDataType::parse)?;
+
+        let (rows, cols) = match kind {
+            CalDefKind::Scalar => (1u16, 1u16),
+            CalDefKind::Table1D => {
+                let count_val = m
+                    .get("count")
+                    .or_else(|| m.get("cols"))
+                    .ok_or_else(|| format!("cal_defs[{idx}] ('{name}') missing 'count'"))?;
+                let c = u16::try_from(count_val.as_u32()?)
+                    .map_err(|_| format!("cal_defs[{idx}] ('{name}') count out of u16 range"))?;
+                if c == 0 {
+                    return Err(format!("cal_defs[{idx}] ('{name}') count must be > 0"));
+                }
+                (1u16, c)
+            }
+            CalDefKind::Table2D => {
+                let r_val = m
+                    .get("rows")
+                    .ok_or_else(|| format!("cal_defs[{idx}] ('{name}') missing 'rows'"))?;
+                let c_val = m
+                    .get("cols")
+                    .ok_or_else(|| format!("cal_defs[{idx}] ('{name}') missing 'cols'"))?;
+                let r = u16::try_from(r_val.as_u32()?)
+                    .map_err(|_| format!("cal_defs[{idx}] ('{name}') rows out of u16 range"))?;
+                let c = u16::try_from(c_val.as_u32()?)
+                    .map_err(|_| format!("cal_defs[{idx}] ('{name}') cols out of u16 range"))?;
+                if r == 0 || c == 0 {
+                    return Err(format!(
+                        "cal_defs[{idx}] ('{name}') rows and cols must be > 0"
+                    ));
+                }
+                (r, c)
+            }
+        };
+
+        let col_major = match m.get("major_order").and_then(JsonVal::as_str) {
+            None | Some("row") | Some("row_major") => false,
+            Some("col") | Some("col_major") | Some("column") => true,
+            Some(other) => {
+                return Err(format!(
+                    "cal_defs[{idx}] ('{name}') invalid major_order '{other}' (expected 'row' or 'col')"
+                ));
+            }
+        };
+
+        let units = m
+            .get("units")
+            .and_then(JsonVal::as_str)
+            .unwrap_or("")
+            .to_string();
+        let equation = m
+            .get("equation")
+            .and_then(JsonVal::as_str)
+            .unwrap_or("X")
+            .to_string();
+        let decimals = match m.get("decimals") {
+            Some(v) => u8::try_from(v.as_u32()?)
+                .map_err(|_| format!("cal_defs[{idx}] ('{name}') decimals out of u8 range"))?,
+            None => {
+                if equation == "X" {
+                    0
+                } else {
+                    2
+                }
+            }
+        };
+        let min = m.get("min").map(JsonVal::as_f64).transpose()?;
+        let max = m.get("max").map(JsonVal::as_f64).transpose()?;
+        let x_axis = m
+            .get("x_axis")
+            .map(|v| parse_axis_manifest(v, "x_axis"))
+            .transpose()?;
+        let y_axis = m
+            .get("y_axis")
+            .map(|v| parse_axis_manifest(v, "y_axis"))
+            .transpose()?;
+
+        defs.push(CalDefManifest {
+            id,
+            kind,
+            name,
+            description,
+            category,
+            symbol,
+            offset,
+            data_type,
+            rows,
+            cols,
+            col_major,
+            units,
+            equation,
+            decimals,
+            min,
+            max,
+            x_axis,
+            y_axis,
+        });
+    }
+    Ok(defs)
+}
+
 pub fn load_manifest(path: &Path) -> Result<PatchManifest, String> {
     let src = std::fs::read_to_string(path)
         .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
@@ -429,6 +691,8 @@ pub fn parse_manifest_str(src: &str) -> Result<PatchManifest, String> {
         }
     }
 
+    let cal_defs = parse_cal_defs(obj)?;
+
     Ok(PatchManifest {
         name,
         sw_id,
@@ -437,6 +701,7 @@ pub fn parse_manifest_str(src: &str) -> Result<PatchManifest, String> {
         cal_cave,
         patch_ram,
         hooks,
+        cal_defs,
     })
 }
 
@@ -468,5 +733,51 @@ mod tests {
         assert!(!m2.code_cave.is_pinned());
         assert_eq!(m2.cal_cave.pinned_address(), Some(0x8087_D000));
         assert_eq!(m2.cal_cave.max_size(), Some(0x1000));
+    }
+
+    #[test]
+    fn parses_cal_defs_and_utf8_strings() {
+        let json = r#"{
+            "name": "mm_test",
+            "sw_id": "SC800S50",
+            "cal_defs": [
+                {
+                    "id": "x_rpm",
+                    "kind": "table1d",
+                    "name": "RPM — Axis",
+                    "symbol": "CAL_SYM",
+                    "offset": "0x0A",
+                    "type": "u16",
+                    "count": 12,
+                    "units": "RPM"
+                },
+                {
+                    "kind": "table2d",
+                    "name": "Boost Map",
+                    "symbol": "CAL_SYM",
+                    "offset": "0x32",
+                    "type": "u16",
+                    "rows": 8,
+                    "cols": 12,
+                    "units": "hPa",
+                    "equation": "X/12.060177",
+                    "decimals": 1,
+                    "x_axis": "x_rpm",
+                    "y_axis": { "symbol": "CAL_SYM", "offset": "0x22", "type": "u16", "units": "gear" }
+                }
+            ]
+        }"#;
+        let m = parse_manifest_str(json).unwrap();
+        assert_eq!(m.cal_defs.len(), 2);
+        assert_eq!(m.cal_defs[0].name, "RPM — Axis");
+        assert_eq!(m.cal_defs[0].cols, 12);
+        assert!(matches!(
+            m.cal_defs[1].x_axis,
+            Some(AxisSpecManifest::Ref(ref r)) if r == "x_rpm"
+        ));
+        assert!(matches!(
+            m.cal_defs[1].y_axis,
+            Some(AxisSpecManifest::Inline { offset: 0x22, .. })
+        ));
     }
 }
