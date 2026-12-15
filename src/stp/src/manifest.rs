@@ -455,8 +455,9 @@ fn parse_axis_manifest(val: &JsonVal, field: &str) -> Result<AxisSpecManifest, S
         .unwrap_or("X")
         .to_string();
     let decimals = match m.get("decimals") {
-        Some(v) => u8::try_from(v.as_u32()?)
-            .map_err(|_| format!("'{field}.decimals' out of u8 range"))?,
+        Some(v) => {
+            u8::try_from(v.as_u32()?).map_err(|_| format!("'{field}.decimals' out of u8 range"))?
+        }
         None => {
             if equation == "X" {
                 0

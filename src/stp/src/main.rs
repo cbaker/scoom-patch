@@ -146,7 +146,8 @@ fn write_xdf_file(
     placements: &[PatchPlacement],
     target_size: u32,
 ) -> Result<(), String> {
-    let exports: Vec<ExportPatchPlacement> = placements.iter().map(PatchPlacement::to_export).collect();
+    let exports: Vec<ExportPatchPlacement> =
+        placements.iter().map(PatchPlacement::to_export).collect();
     let xml = generate_tunerpro_xdf(&exports, target_size)?;
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
@@ -161,7 +162,8 @@ fn write_xml_file(
     placements: &[PatchPlacement],
     target_size: u32,
 ) -> Result<(), String> {
-    let exports: Vec<ExportPatchPlacement> = placements.iter().map(PatchPlacement::to_export).collect();
+    let exports: Vec<ExportPatchPlacement> =
+        placements.iter().map(PatchPlacement::to_export).collect();
     let xml = generate_patch_xml(&exports, target_size)?;
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
@@ -287,9 +289,9 @@ fn resolve_manifest_cal_defs(
                     }
                     None => 0,
                 };
-                let ax_off = sym_off
-                    .checked_add(*offset)
-                    .ok_or_else(|| format!("cal_def '{parent_name}' {axis_label} offset overflow"))?;
+                let ax_off = sym_off.checked_add(*offset).ok_or_else(|| {
+                    format!("cal_def '{parent_name}' {axis_label} offset overflow")
+                })?;
                 let cnt = count.unwrap_or(expected_count);
                 if cnt != expected_count {
                     return Err(format!(
