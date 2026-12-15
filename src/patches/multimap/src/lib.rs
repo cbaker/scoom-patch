@@ -326,6 +326,85 @@ fn poll_debounced_edge(counter: &mut u8, pressed: bool, threshold: u8) -> bool {
     }
 }
 
+#[derive(Clone, Copy)]
+struct SwitchConfig {
+    map_count: u8,
+    trigger_mode: u8,
+    debounce_ticks: u8,
+    enter_hold_ticks: u16,
+    menu_timeout_ticks: u16,
+}
+
+#[inline(always)]
+fn entry_pressed(cfg: SwitchConfig, inp: SwitchInputs) -> bool {
+    if cfg.trigger_mode == TRIGGER_CRUISE_RESUME {
+        inp.cruise_resu
+    } else {
+        inp.cruise_off
+    }
+}
+
+#[inline]
+fn step_menu_closed(s: &mut MultiMapState, cfg: SwitchConfig, inp: SwitchInputs) {
+    if !entry_pressed(cfg, inp) {
+        s.enter_hold_count = 0;
+        return;
+    }
+
+    s.enter_hold_count = s.enter_hold_count.saturating_add(1);
+    if s.enter_hold_count < cfg.enter_hold_ticks {
+        return;
+    }
+
+    s.enter_hold_count = 0;
+    s.pending_map = s.active_map;
+    s.menu_ticks = cfg.menu_timeout_ticks;
+    // Keep timeout paused until the entry button is released.
+    s.entry_latched = 1;
+    // Ignore buttons already held at entry so they cannot immediately step or confirm.
+    s.up_debounce = if inp.cruise_up { DEBOUNCE_LATCHED } else { 0 };
+    s.down_debounce = if inp.cruise_down { DEBOUNCE_LATCHED } else { 0 };
+    s.set_debounce = if inp.cruise_set { DEBOUNCE_LATCHED } else { 0 };
+}
+
+#[inline]
+fn step_menu_open(s: &mut MultiMapState, cfg: SwitchConfig, inp: SwitchInputs) {
+    if s.entry_latched != 0 && !entry_pressed(cfg, inp) {
+        s.entry_latched = 0;
+    }
+
+    let mut pending = clamp_map_slot(s.pending_map, cfg.map_count);
+    let up = poll_debounced_edge(&mut s.up_debounce, inp.cruise_up, cfg.debounce_ticks);
+    let down = poll_debounced_edge(&mut s.down_debounce, inp.cruise_down, cfg.debounce_ticks);
+    let confirmed = poll_debounced_edge(&mut s.set_debounce, inp.cruise_set, cfg.debounce_ticks);
+
+    if up && pending + 1 < cfg.map_count {
+        pending += 1;
+    }
+    if down {
+        pending = pending.saturating_sub(1);
+    }
+    s.pending_map = pending;
+
+    if confirmed {
+        s.active_map = pending;
+        s.menu_ticks = 0;
+        s.entry_latched = 0;
+        return;
+    }
+
+    // Reset timeout while the entry button is still held or the driver just stepped maps.
+    if s.entry_latched != 0 || up || down {
+        s.menu_ticks = cfg.menu_timeout_ticks;
+        return;
+    }
+
+    s.menu_ticks = s.menu_ticks.saturating_sub(1);
+    if s.menu_ticks == 0 {
+        s.active_map = pending;
+    }
+}
+
 /// Advance the 10 ms map-switching state machine by one tick.
 ///
 /// Returns `true` if the stock cruise-control task should execute on this tick, or `false`
@@ -336,121 +415,39 @@ pub unsafe fn step_switch_state(
     inp: SwitchInputs,
 ) -> bool {
     let (active_map, map_count) = unsafe { ensure_state_initialized(state, cal) };
-    let trigger_mode = unsafe { read_volatile(&raw const (*cal).switch_trigger) };
-    let debounce_thd = unsafe { read_volatile(&raw const (*cal).debounce_ticks) }.clamp(1, 250);
-    let enter_hold_thd = unsafe { read_volatile(&raw const (*cal).enter_hold_ticks) }.max(1);
-    let menu_timeout = unsafe { read_volatile(&raw const (*cal).menu_timeout_ticks) }.max(1);
-
-    let entry_pressed = if trigger_mode == TRIGGER_CRUISE_RESUME {
-        inp.cruise_resu
-    } else {
-        inp.cruise_off
+    let cfg = SwitchConfig {
+        map_count,
+        trigger_mode: unsafe { read_volatile(&raw const (*cal).switch_trigger) },
+        debounce_ticks: unsafe { read_volatile(&raw const (*cal).debounce_ticks) }.clamp(1, 250),
+        enter_hold_ticks: unsafe { read_volatile(&raw const (*cal).enter_hold_ticks) }.max(1),
+        menu_timeout_ticks: unsafe { read_volatile(&raw const (*cal).menu_timeout_ticks) }.max(1),
     };
 
-    let mut menu_ticks = unsafe { read_volatile(&raw const (*state).menu_ticks) };
-    let was_in_menu = menu_ticks > 0;
+    let mut s = unsafe { read_volatile(state) };
+    s.active_map = active_map;
+    let was_in_menu = s.menu_ticks > 0;
 
-    if menu_ticks == 0 {
-        // Menu closed: monitor entry hold trigger.
-        let mut hold = unsafe { read_volatile(&raw const (*state).enter_hold_count) };
-        if entry_pressed {
-            hold = hold.saturating_add(1);
-            if hold >= enter_hold_thd {
-                unsafe {
-                    write_volatile(&raw mut (*state).pending_map, active_map);
-                    write_volatile(&raw mut (*state).menu_ticks, menu_timeout);
-                    write_volatile(&raw mut (*state).entry_latched, 1);
-                    write_volatile(&raw mut (*state).enter_hold_count, 0);
-                    // Latch only buttons already held at entry so fresh presses respond on the next tick.
-                    write_volatile(
-                        &raw mut (*state).up_debounce,
-                        if inp.cruise_up { DEBOUNCE_LATCHED } else { 0 },
-                    );
-                    write_volatile(
-                        &raw mut (*state).down_debounce,
-                        if inp.cruise_down { DEBOUNCE_LATCHED } else { 0 },
-                    );
-                    write_volatile(
-                        &raw mut (*state).set_debounce,
-                        if inp.cruise_set { DEBOUNCE_LATCHED } else { 0 },
-                    );
-                }
-                menu_ticks = menu_timeout;
-            } else {
-                unsafe { write_volatile(&raw mut (*state).enter_hold_count, hold) };
-            }
-        } else if hold != 0 {
-            unsafe { write_volatile(&raw mut (*state).enter_hold_count, 0) };
-        }
+    if was_in_menu {
+        step_menu_open(&mut s, cfg, inp);
     } else {
-        // Menu open: handle release of entry trigger, +/- navigation, SET confirm, and timeout.
-        let mut entry_latched = unsafe { read_volatile(&raw const (*state).entry_latched) };
-        if entry_latched != 0 {
-            if entry_pressed {
-                menu_ticks = menu_timeout;
-            } else {
-                entry_latched = 0;
-                unsafe { write_volatile(&raw mut (*state).entry_latched, 0) };
-            }
-        }
-
-        let mut pending = clamp_map_slot(
-            unsafe { read_volatile(&raw const (*state).pending_map) },
-            map_count,
-        );
-        let mut up_deb = unsafe { read_volatile(&raw const (*state).up_debounce) };
-        let mut down_deb = unsafe { read_volatile(&raw const (*state).down_debounce) };
-        let mut set_deb = unsafe { read_volatile(&raw const (*state).set_debounce) };
-
-        let mut stepped = false;
-
-        if poll_debounced_edge(&mut up_deb, inp.cruise_up, debounce_thd) {
-            if pending + 1 < map_count {
-                pending += 1;
-            }
-            menu_ticks = menu_timeout;
-            stepped = true;
-        }
-
-        if poll_debounced_edge(&mut down_deb, inp.cruise_down, debounce_thd) {
-            pending = pending.saturating_sub(1);
-            menu_ticks = menu_timeout;
-            stepped = true;
-        }
-
-        let confirmed = poll_debounced_edge(&mut set_deb, inp.cruise_set, debounce_thd);
-
-        unsafe {
-            write_volatile(&raw mut (*state).up_debounce, up_deb);
-            write_volatile(&raw mut (*state).down_debounce, down_deb);
-            write_volatile(&raw mut (*state).set_debounce, set_deb);
-            write_volatile(&raw mut (*state).pending_map, pending);
-        }
-
-        if confirmed {
-            unsafe {
-                write_volatile(&raw mut (*state).active_map, pending);
-                write_volatile(&raw mut (*state).menu_ticks, 0);
-                write_volatile(&raw mut (*state).entry_latched, 0);
-            }
-            menu_ticks = 0;
-        } else if !stepped && entry_latched == 0 {
-            menu_ticks = menu_ticks.saturating_sub(1);
-            if menu_ticks == 0 {
-                unsafe { write_volatile(&raw mut (*state).active_map, pending) };
-            }
-            unsafe { write_volatile(&raw mut (*state).menu_ticks, menu_ticks) };
-        } else {
-            unsafe { write_volatile(&raw mut (*state).menu_ticks, menu_ticks) };
-        }
+        step_menu_closed(&mut s, cfg, inp);
     }
 
-    if was_in_menu || menu_ticks > 0 {
-        // Keep stock cruise alive only if vehicle speed control is already actively engaged.
-        inp.vlc_state == VLC_STATE_ACTIVE_CONTROL && inp.cruise_main
-    } else {
-        true
+    // Write back only switch-owned fields so `last_map_put_sp` is never clobbered.
+    unsafe {
+        write_volatile(&raw mut (*state).active_map, s.active_map);
+        write_volatile(&raw mut (*state).pending_map, s.pending_map);
+        write_volatile(&raw mut (*state).up_debounce, s.up_debounce);
+        write_volatile(&raw mut (*state).down_debounce, s.down_debounce);
+        write_volatile(&raw mut (*state).set_debounce, s.set_debounce);
+        write_volatile(&raw mut (*state).entry_latched, s.entry_latched);
+        write_volatile(&raw mut (*state).enter_hold_count, s.enter_hold_count);
+        write_volatile(&raw mut (*state).menu_ticks, s.menu_ticks);
     }
+
+    // Suppress stock cruise buttons during selection unless speed control is already active.
+    let menu_active = was_in_menu || s.menu_ticks > 0;
+    !menu_active || (inp.vlc_state == VLC_STATE_ACTIVE_CONTROL && inp.cruise_main)
 }
 
 /// Compute tachometer override (`NDispOptm_n_VW`) when the map-select menu is open.
