@@ -5,19 +5,23 @@
 //!                                [--emit-ld <out.ld>] [--include-ld <sections.ld>] [--json]
 //!   stp pack      <patch.json> [--elf <patch.elf>] [--code-bin <file>] [--cal-bin <file>]
 //!                              [--symbols <nm.sym>] [--stock <stock.bin>] -o <out.stp>
-//!                              [--out-bin <patched.bin>] [--emit-cal-map <cal.json>] [--v1] [--force]
+//!                              [--out-bin <patched.bin>] [--emit-cal-map <cal.json>]
+//!                              [--emit-xdf <out.xdf>] [--emit-xml <out.xml>] [--no-xdf] [--v1] [--force]
 //!   stp inject    <patch.stp> [more.stp ...] [--stock <stock.bin>] -o <out.bin>
-//!                              [--emit-cal-map <cal.json>] [--emit-sym <out.sym>] [--no-reloc] [--force]
+//!                              [--emit-cal-map <cal.json>] [--emit-xdf <out.xdf>] [--emit-xml <out.xml>]
+//!                              [--no-xdf] [--emit-sym <out.sym>] [--no-reloc] [--force]
 //!   stp check     <patch.stp> [more.stp ...] --bin <firmware.bin>
 //!   stp remove    <patch.stp> [more.stp ...] --bin <firmware.bin> -o <out.bin> [--force]
 //!   stp inspect   <patch.stp> [--stock <stock.bin>]
 //!   stp create    <modified.bin> [--stock <stock.bin>] --name <name> --sw-id <id> -o <out.stp>
 
+mod caldef;
 mod cave;
 mod elf;
 mod format;
 mod manifest;
 mod reloc;
+mod xdf;
 
 use std::collections::HashMap;
 use std::env;
@@ -25,6 +29,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use caldef::{CalAxisSpec, CalDef};
 use cave::{
     CaveAllocator, CaveKind, DEFAULT_PATCH_RAM_LENGTH, DEFAULT_PATCH_RAM_ORIGIN, ScanConfig,
     format_memory_ld,
@@ -35,8 +40,12 @@ use format::{
     StpSymbolicHook, decode_tricore_hook, encode_tricore_hook, file_offset_to_simos18_addr,
     simos18_addr_to_file_offset,
 };
-use manifest::{CavePolicy, PatchManifest, RamSpec, load_manifest, parse_nm_symbols};
+use manifest::{
+    AxisSpecManifest, CalDefManifest, CavePolicy, PatchManifest, RamSpec, load_manifest,
+    parse_nm_symbols,
+};
 use reloc::{RelocDomain, SectionId, infer_cal_base_from_code, relocate_sections};
+use xdf::{ExportPatchPlacement, ExportPlacedSymbol, generate_patch_xml, generate_tunerpro_xdf};
 
 const DEFAULT_STOCK: &str = "firmware/stock/5G0906259L__0002.bin";
 
@@ -51,10 +60,12 @@ USAGE:
 
     stp pack <patch.json> [--elf <patch.elf>] [--code-bin <bin>] [--cal-bin <bin>] [--symbols <sym>]
              [--stock <stock.bin>] -o <out.stp> [--out-bin <patched.bin>]
-             [--emit-cal-map <cal.json>] [--v1] [--force]
+             [--emit-cal-map <cal.json>] [--emit-xdf <out.xdf>] [--emit-xml <out.xml>] [--no-xdf]
+             [--v1] [--force]
 
     stp inject <patch.stp> [patch2.stp ...] [--stock <stock.bin>] -o <out.bin>
-               [--emit-cal-map <cal.json>] [--emit-sym <out.sym>] [--no-reloc] [--force]
+               [--emit-cal-map <cal.json>] [--emit-xdf <out.xdf>] [--emit-xml <out.xml>] [--no-xdf]
+               [--emit-sym <out.sym>] [--no-reloc] [--force]
 
     stp check <patch.stp> [patch2.stp ...] --bin <firmware.bin>
 
@@ -100,9 +111,244 @@ struct PlacedSymbol {
 #[derive(Debug, Clone)]
 struct PatchPlacement {
     patch_name: String,
+    sw_id: String,
     code_cave: Option<(u32, u32, bool)>, // (addr, len, relocated_from_default)
     cal_cave: Option<(u32, u32, bool)>,
     symbols: Vec<PlacedSymbol>,
+    cal_defs: Vec<CalDef>,
+}
+
+impl PatchPlacement {
+    fn to_export(&self) -> ExportPatchPlacement {
+        ExportPatchPlacement {
+            patch_name: self.patch_name.clone(),
+            sw_id: self.sw_id.clone(),
+            code_cave: self.code_cave,
+            cal_cave: self.cal_cave,
+            symbols: self
+                .symbols
+                .iter()
+                .map(|s| ExportPlacedSymbol {
+                    name: s.name.clone(),
+                    section: s.section,
+                    address: s.address,
+                    file_offset: s.file_offset,
+                    size: s.size,
+                })
+                .collect(),
+            cal_defs: self.cal_defs.clone(),
+        }
+    }
+}
+
+fn write_xdf_file(
+    path: &Path,
+    placements: &[PatchPlacement],
+    target_size: u32,
+) -> Result<(), String> {
+    let exports: Vec<ExportPatchPlacement> = placements.iter().map(PatchPlacement::to_export).collect();
+    let xml = generate_tunerpro_xdf(&exports, target_size)?;
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    fs::write(path, xml).map_err(|e| format!("failed to write {}: {e}", path.display()))
+}
+
+fn write_xml_file(
+    path: &Path,
+    placements: &[PatchPlacement],
+    target_size: u32,
+) -> Result<(), String> {
+    let exports: Vec<ExportPatchPlacement> = placements.iter().map(PatchPlacement::to_export).collect();
+    let xml = generate_patch_xml(&exports, target_size)?;
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    fs::write(path, xml).map_err(|e| format!("failed to write {}: {e}", path.display()))
+}
+
+fn default_xdf_path_for_bin(out_bin: &Path) -> PathBuf {
+    out_bin.with_extension("xdf")
+}
+
+fn resolve_cal_symbol_offset(
+    sym_name: &str,
+    cal_base: u32,
+    cal_len: u32,
+    parsed_elf: Option<&ParsedPatchElf>,
+    symbols: &HashMap<String, u32>,
+) -> Result<u32, String> {
+    if let Some(elf) = parsed_elf
+        && let Some(exp) = elf
+            .exported_symbols
+            .iter()
+            .find(|s| s.section == SectionId::CalCave && s.name == sym_name)
+    {
+        return Ok(exp.offset);
+    }
+    let addr = symbols
+        .get(sym_name)
+        .copied()
+        .ok_or_else(|| format!("cal_def symbol '{sym_name}' not found in CAL_CAVE symbol table"))?;
+    if addr < cal_base || addr >= cal_base + cal_len {
+        return Err(format!(
+            "cal_def symbol '{sym_name}' @ 0x{addr:08x} is outside CAL_CAVE 0x{cal_base:08x}..0x{:08x}",
+            cal_base + cal_len
+        ));
+    }
+    Ok(addr - cal_base)
+}
+
+fn resolve_manifest_cal_defs(
+    manifest_defs: &[CalDefManifest],
+    cal_base: Option<u32>,
+    cal_len: u32,
+    parsed_elf: Option<&ParsedPatchElf>,
+    symbols: &HashMap<String, u32>,
+) -> Result<Vec<CalDef>, String> {
+    if manifest_defs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let cal_base = cal_base.ok_or_else(|| {
+        "manifest defines 'cal_defs' but patch has no non-empty CAL_CAVE".to_string()
+    })?;
+
+    // Pass 1: resolve every entry's base offset within CAL_CAVE and index entries by optional `id`
+    let mut resolved_offsets = Vec::with_capacity(manifest_defs.len());
+    let mut by_id: HashMap<&str, (usize, u32)> = HashMap::new();
+    for (idx, d) in manifest_defs.iter().enumerate() {
+        let sym_off = match &d.symbol {
+            Some(sym) => resolve_cal_symbol_offset(sym, cal_base, cal_len, parsed_elf, symbols)?,
+            None => 0,
+        };
+        let cal_offset = sym_off
+            .checked_add(d.offset)
+            .ok_or_else(|| format!("cal_def '{}' offset overflow", d.name))?;
+        let byte_len = d.rows as u32 * d.cols as u32 * d.data_type.byte_size();
+        if cal_offset + byte_len > cal_len {
+            return Err(format!(
+                "cal_def '{}' (offset 0x{cal_offset:x}, {byte_len}B) exceeds CAL_CAVE size ({cal_len}B)",
+                d.name
+            ));
+        }
+        if let Some(id) = &d.id
+            && by_id.insert(id.as_str(), (idx, cal_offset)).is_some()
+        {
+            return Err(format!("duplicate cal_def id '{id}'"));
+        }
+        resolved_offsets.push(cal_offset);
+    }
+
+    // Pass 2: resolve x_axis / y_axis specs (inline or `ref`)
+    let resolve_axis_spec = |ax_spec: &AxisSpecManifest,
+                             expected_count: u16,
+                             parent_name: &str,
+                             axis_label: &str|
+     -> Result<CalAxisSpec, String> {
+        match ax_spec {
+            AxisSpecManifest::Ref(ref_id) => {
+                let &(ref_idx, ref_off) = by_id.get(ref_id.as_str()).ok_or_else(|| {
+                    format!(
+                        "cal_def '{parent_name}' {axis_label} references unknown cal_def id '{ref_id}'"
+                    )
+                })?;
+                let target = &manifest_defs[ref_idx];
+                let count = target.cols;
+                if count != expected_count {
+                    return Err(format!(
+                        "cal_def '{parent_name}' {axis_label} ref '{ref_id}' has {count} elements, expected {expected_count}"
+                    ));
+                }
+                Ok(CalAxisSpec {
+                    cal_offset: ref_off,
+                    data_type: target.data_type,
+                    count,
+                    units: target.units.clone(),
+                    equation: target.equation.clone(),
+                    decimals: target.decimals,
+                })
+            }
+            AxisSpecManifest::Inline {
+                symbol,
+                offset,
+                data_type,
+                count,
+                units,
+                equation,
+                decimals,
+            } => {
+                let sym_off = match symbol {
+                    Some(sym) => {
+                        resolve_cal_symbol_offset(sym, cal_base, cal_len, parsed_elf, symbols)?
+                    }
+                    None => 0,
+                };
+                let ax_off = sym_off
+                    .checked_add(*offset)
+                    .ok_or_else(|| format!("cal_def '{parent_name}' {axis_label} offset overflow"))?;
+                let cnt = count.unwrap_or(expected_count);
+                if cnt != expected_count {
+                    return Err(format!(
+                        "cal_def '{parent_name}' {axis_label} count {cnt} != expected {expected_count}"
+                    ));
+                }
+                let ax = CalAxisSpec {
+                    cal_offset: ax_off,
+                    data_type: *data_type,
+                    count: cnt,
+                    units: units.clone(),
+                    equation: equation.clone(),
+                    decimals: *decimals,
+                };
+                if ax.cal_offset + ax.byte_len() > cal_len {
+                    return Err(format!(
+                        "cal_def '{parent_name}' {axis_label} (offset 0x{:x}, {}B) exceeds CAL_CAVE size ({cal_len}B)",
+                        ax.cal_offset,
+                        ax.byte_len()
+                    ));
+                }
+                Ok(ax)
+            }
+        }
+    };
+
+    let mut out = Vec::with_capacity(manifest_defs.len());
+    for (d, cal_offset) in manifest_defs.iter().zip(resolved_offsets) {
+        let x_axis = d
+            .x_axis
+            .as_ref()
+            .map(|ax| resolve_axis_spec(ax, d.cols, &d.name, "x_axis"))
+            .transpose()?;
+        let y_axis = d
+            .y_axis
+            .as_ref()
+            .map(|ax| resolve_axis_spec(ax, d.rows, &d.name, "y_axis"))
+            .transpose()?;
+        out.push(CalDef {
+            kind: d.kind,
+            name: d.name.clone(),
+            description: d.description.clone(),
+            category: d.category.clone(),
+            cal_offset,
+            data_type: d.data_type,
+            rows: d.rows,
+            cols: d.cols,
+            col_major: d.col_major,
+            units: d.units.clone(),
+            equation: d.equation.clone(),
+            decimals: d.decimals,
+            min: d.min,
+            max: d.max,
+            x_axis,
+            y_axis,
+        });
+    }
+
+    Ok(out)
 }
 
 fn write_cal_map_json(path: &Path, placements: &[PatchPlacement]) -> Result<(), String> {
@@ -408,6 +654,9 @@ fn cmd_pack(args: &[String]) -> Result<(), String> {
     let mut out_stp: Option<PathBuf> = None;
     let mut out_bin: Option<PathBuf> = None;
     let mut emit_cal_map: Option<PathBuf> = None;
+    let mut emit_xdf: Option<PathBuf> = None;
+    let mut emit_xml: Option<PathBuf> = None;
+    let mut no_xdf = false;
     let mut force_v1 = false;
     let mut force = false;
 
@@ -426,6 +675,9 @@ fn cmd_pack(args: &[String]) -> Result<(), String> {
             "--emit-cal-map" => {
                 emit_cal_map = Some(PathBuf::from(next_arg(args, &mut i, "--emit-cal-map")?))
             }
+            "--emit-xdf" => emit_xdf = Some(PathBuf::from(next_arg(args, &mut i, "--emit-xdf")?)),
+            "--emit-xml" => emit_xml = Some(PathBuf::from(next_arg(args, &mut i, "--emit-xml")?)),
+            "--no-xdf" => no_xdf = true,
             "--v1" => force_v1 = true,
             "--force" => force = true,
             arg if !arg.starts_with('-') && manifest_path.is_none() => {
@@ -513,6 +765,7 @@ fn cmd_pack(args: &[String]) -> Result<(), String> {
     let mut hunks = Vec::new();
     let mut resolved_code_addr: Option<u32> = None;
     let mut resolved_cal_addr: Option<u32> = None;
+    let mut resolved_cal_len: u32 = 0;
 
     if let Some(payload) = code_payload {
         let addr = manifest
@@ -559,6 +812,7 @@ fn cmd_pack(args: &[String]) -> Result<(), String> {
                 "manifest cal_cave.address (0x{addr:08x}) does not match linked ELF .cal_cave VMA (0x{elf_addr:08x})"
             ));
         }
+        let cal_len = payload.len() as u32;
         hunks.push(validate_and_make_cave_hunk(
             &stock,
             addr,
@@ -568,6 +822,7 @@ fn cmd_pack(args: &[String]) -> Result<(), String> {
             force,
         )?);
         resolved_cal_addr = Some(addr);
+        resolved_cal_len = cal_len;
     }
 
     let mut symbolic_hooks = Vec::new();
@@ -674,7 +929,15 @@ fn cmd_pack(args: &[String]) -> Result<(), String> {
         None
     };
 
-    let version = if reloc_meta.is_some() {
+    let cal_defs = resolve_manifest_cal_defs(
+        &manifest.cal_defs,
+        resolved_cal_addr,
+        resolved_cal_len,
+        parsed_elf.as_ref(),
+        &symbols,
+    )?;
+
+    let version = if reloc_meta.is_some() || !cal_defs.is_empty() {
         STP_VERSION_V2
     } else {
         STP_VERSION_V1
@@ -689,6 +952,7 @@ fn cmd_pack(args: &[String]) -> Result<(), String> {
         payload_crc32: 0,
         hunks,
         reloc_meta,
+        cal_defs,
     };
 
     let raw = patch.to_bytes()?;
@@ -732,20 +996,33 @@ fn cmd_pack(args: &[String]) -> Result<(), String> {
     }
 
     let mut placements_for_map: Option<Vec<PatchPlacement>> = None;
+    let target_size = stock.len() as u32;
+    let mut auto_xdf_path: Option<PathBuf> = None;
     if let Some(bin_out) = out_bin {
         let mut firmware = stock.clone();
         let placements =
             inject_patches_into_buffer(&mut firmware, std::slice::from_ref(&parsed), false, force)?;
-        if let Some(parent) = bin_out.parent() {
+        if let Some(parent) = bin_out.parent()
+            && !parent.as_os_str().is_empty()
+        {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
         fs::write(&bin_out, &firmware)
             .map_err(|e| format!("failed to write {}: {e}", bin_out.display()))?;
         println!("Injected patched firmware -> {}", bin_out.display());
+        if emit_xdf.is_none()
+            && !no_xdf
+            && placements
+                .iter()
+                .any(|p| p.to_export().has_calibration_data())
+        {
+            auto_xdf_path = Some(default_xdf_path_for_bin(&bin_out));
+        }
         placements_for_map = Some(placements);
     }
 
-    if let Some(cal_map_out) = emit_cal_map {
+    let xdf_target = emit_xdf.or(auto_xdf_path);
+    if emit_cal_map.is_some() || xdf_target.is_some() || emit_xml.is_some() {
         let placements = match placements_for_map {
             Some(p) => p,
             None => {
@@ -753,11 +1030,21 @@ fn cmd_pack(args: &[String]) -> Result<(), String> {
                 inject_patches_into_buffer(&mut scratch, &[parsed], true, force)?
             }
         };
-        write_cal_map_json(&cal_map_out, &placements)?;
-        println!(
-            "Emitted calibration offset map -> {}",
-            cal_map_out.display()
-        );
+        if let Some(cal_map_out) = emit_cal_map {
+            write_cal_map_json(&cal_map_out, &placements)?;
+            println!(
+                "Emitted calibration offset map -> {}",
+                cal_map_out.display()
+            );
+        }
+        if let Some(xdf_out) = xdf_target {
+            write_xdf_file(&xdf_out, &placements, target_size)?;
+            println!("Emitted TunerPro XDF -> {}", xdf_out.display());
+        }
+        if let Some(xml_out) = emit_xml {
+            write_xml_file(&xml_out, &placements, target_size)?;
+            println!("Emitted patch XML map -> {}", xml_out.display());
+        }
     }
 
     Ok(())
@@ -862,9 +1149,11 @@ fn inject_patches_into_buffer(
             }
             placements.push(PatchPlacement {
                 patch_name: patch.name.clone(),
+                sw_id: patch.sw_id.clone(),
                 code_cave: code_info,
                 cal_cave: cal_info,
                 symbols: syms,
+                cal_defs: patch.cal_defs.clone(),
             });
             resolved_per_patch.push((patch.name.clone(), patch.hunks.clone()));
             continue;
@@ -1044,6 +1333,7 @@ fn inject_patches_into_buffer(
 
         placements.push(PatchPlacement {
             patch_name: patch.name.clone(),
+            sw_id: patch.sw_id.clone(),
             code_cave: orig_code_hunk.map(|h| {
                 let addr = code_base.unwrap();
                 (addr, h.patch_bytes.len() as u32, addr != h.address)
@@ -1053,6 +1343,7 @@ fn inject_patches_into_buffer(
                 (addr, h.patch_bytes.len() as u32, addr != h.address)
             }),
             symbols: placed_syms,
+            cal_defs: patch.cal_defs.clone(),
         });
         resolved_per_patch.push((patch.name.clone(), new_hunks));
     }
@@ -1090,7 +1381,10 @@ fn cmd_inject(args: &[String]) -> Result<(), String> {
     let mut stock_path: Option<PathBuf> = None;
     let mut out_bin: Option<PathBuf> = None;
     let mut emit_cal_map: Option<PathBuf> = None;
+    let mut emit_xdf: Option<PathBuf> = None;
+    let mut emit_xml: Option<PathBuf> = None;
     let mut emit_sym: Option<PathBuf> = None;
+    let mut no_xdf = false;
     let mut no_reloc = false;
     let mut force = false;
 
@@ -1102,7 +1396,10 @@ fn cmd_inject(args: &[String]) -> Result<(), String> {
             "--emit-cal-map" => {
                 emit_cal_map = Some(PathBuf::from(next_arg(args, &mut i, "--emit-cal-map")?))
             }
+            "--emit-xdf" => emit_xdf = Some(PathBuf::from(next_arg(args, &mut i, "--emit-xdf")?)),
+            "--emit-xml" => emit_xml = Some(PathBuf::from(next_arg(args, &mut i, "--emit-xml")?)),
             "--emit-sym" => emit_sym = Some(PathBuf::from(next_arg(args, &mut i, "--emit-sym")?)),
+            "--no-xdf" => no_xdf = true,
             "--no-reloc" => no_reloc = true,
             "--force" => force = true,
             arg if !arg.starts_with('-') => patch_paths.push(PathBuf::from(arg)),
@@ -1182,6 +1479,26 @@ fn cmd_inject(args: &[String]) -> Result<(), String> {
             "Emitted calibration offset map -> {}",
             cal_map_out.display()
         );
+    }
+
+    let xdf_out = emit_xdf.or_else(|| {
+        if !no_xdf
+            && placements
+                .iter()
+                .any(|p| p.to_export().has_calibration_data())
+        {
+            Some(default_xdf_path_for_bin(&out_bin))
+        } else {
+            None
+        }
+    });
+    if let Some(xdf_path) = xdf_out {
+        write_xdf_file(&xdf_path, &placements, firmware.len() as u32)?;
+        println!("Emitted TunerPro XDF -> {}", xdf_path.display());
+    }
+    if let Some(xml_path) = emit_xml {
+        write_xml_file(&xml_path, &placements, firmware.len() as u32)?;
+        println!("Emitted patch XML map -> {}", xml_path.display());
     }
     if let Some(sym_out) = emit_sym {
         write_merged_sym(&sym_out, &placements)?;
@@ -1830,6 +2147,49 @@ fn cmd_inspect(args: &[String]) -> Result<(), String> {
         }
     }
 
+    if !patch.cal_defs.is_empty() {
+        let cal_base = patch
+            .reloc_meta
+            .as_ref()
+            .filter(|m| m.cal_cave.present)
+            .map(|m| m.cal_cave.default_address)
+            .or_else(|| {
+                patch
+                    .hunks
+                    .iter()
+                    .find(|h| h.kind == HunkKind::CalCave)
+                    .map(|h| h.address)
+            });
+        println!();
+        println!(
+            "Calibration Definitions ({} embedded for XDF/XML export):",
+            patch.cal_defs.len()
+        );
+        for d in &patch.cal_defs {
+            let loc = match cal_base {
+                Some(base) => {
+                    let addr = base + d.cal_offset;
+                    let off = simos18_addr_to_file_offset(addr).unwrap_or(0);
+                    format!("0x{addr:08x} (file 0x{off:06x})")
+                }
+                None => format!("CAL+0x{:04x}", d.cal_offset),
+            };
+            let dims = match d.kind {
+                caldef::CalDefKind::Scalar => "1".to_string(),
+                caldef::CalDefKind::Table1D => format!("{}", d.cols),
+                caldef::CalDefKind::Table2D => format!("{}x{}", d.rows, d.cols),
+            };
+            println!(
+                "  {loc} {:7} {:4} {:>5}  {} [{}]",
+                d.kind.as_str(),
+                d.data_type.as_str(),
+                dims,
+                d.name,
+                d.units
+            );
+        }
+    }
+
     Ok(())
 }
 
@@ -1902,6 +2262,7 @@ fn cmd_create(args: &[String]) -> Result<(), String> {
         payload_crc32: 0,
         hunks,
         reloc_meta: None,
+        cal_defs: Vec::new(),
     };
     let raw = patch.to_bytes()?;
     let parsed = StpPatch::from_bytes(&raw)?;
@@ -1993,6 +2354,7 @@ mod tests {
                 },
             ],
             reloc_meta: None,
+            cal_defs: Vec::new(),
         };
 
         let raw = patch.to_bytes().unwrap();
@@ -2114,6 +2476,7 @@ mod tests {
                         target_offset_or_addr: 0,
                     }],
                 }),
+                cal_defs: Vec::new(),
             };
             // Verify full binary serialization roundtrip too!
             let bytes = p.to_bytes().unwrap();
@@ -2154,6 +2517,142 @@ mod tests {
             &firmware[0x27_CD10..0x27_CD14],
             &0x8013_1110u32.to_le_bytes()
         );
+    }
+
+    #[test]
+    fn test_dynamic_relocation_stpc_xdf_and_xml_export() {
+        let mut firmware = vec![0xAAu8; 0x40_0000];
+        firmware[0x13_1012..0x13_FA00].fill(0x00);
+        firmware[0x27_CB0E..0x27_FA00].fill(0x00);
+        let orig_hook_a = [0x6d, 0x11, 0x22, 0x33];
+        let orig_hook_b = [0x6d, 0x44, 0x55, 0x66];
+        firmware[0x09_60d0..0x09_60d4].copy_from_slice(&orig_hook_a);
+        firmware[0x19_4b80..0x19_4b84].copy_from_slice(&orig_hook_b);
+
+        let make_patch_with_cal = |name: &str, hook_addr: u32, hook_off: u32, orig_hk: [u8; 4]| {
+            let code_template = vec![
+                0x91, 0x80, 0x08, 0x28, 0xd9, 0x22, 0x00, 0x0d, 0x00, 0x90, 0x00, 0x00,
+            ];
+            let cal_template = vec![0x00, 0x11, 0x13, 0x80, 0xbe, 0xba, 0xfe, 0xca];
+            let (_, default_hk) = encode_tricore_hook("call", hook_addr, 0x8013_1100).unwrap();
+
+            let p = StpPatch {
+                version: STP_VERSION_V2,
+                flags: 0,
+                target_size: firmware.len() as u32,
+                sw_id: "SC800S50".into(),
+                name: name.into(),
+                payload_crc32: 0,
+                hunks: vec![
+                    StpHunk {
+                        kind: HunkKind::HookCall,
+                        address: hook_addr,
+                        offset: hook_off,
+                        orig_bytes: orig_hk.to_vec(),
+                        patch_bytes: default_hk.to_vec(),
+                    },
+                    StpHunk {
+                        kind: HunkKind::CodeCave,
+                        address: 0x8013_1100,
+                        offset: 0x13_1100,
+                        orig_bytes: vec![0x00; code_template.len()],
+                        patch_bytes: code_template,
+                    },
+                    StpHunk {
+                        kind: HunkKind::CalCave,
+                        address: 0x8087_CD00,
+                        offset: 0x27_CD00,
+                        orig_bytes: vec![0x00; cal_template.len()],
+                        patch_bytes: cal_template,
+                    },
+                ],
+                reloc_meta: Some(StpRelocMeta {
+                    code_cave: StpCaveMeta {
+                        present: true,
+                        pinned: false,
+                        align: 16,
+                        default_address: 0x8013_1100,
+                    },
+                    cal_cave: StpCaveMeta {
+                        present: true,
+                        pinned: false,
+                        align: 16,
+                        default_address: 0x8087_CD00,
+                    },
+                    relocs: vec![
+                        StpReloc {
+                            section: SectionId::CodeCave,
+                            r_type: R_TRICORE_HIADJ,
+                            domain: RelocDomain::CalCave,
+                            offset: 0x00,
+                            addend_or_addr: 0x04,
+                        },
+                        StpReloc {
+                            section: SectionId::CodeCave,
+                            r_type: R_TRICORE_LO2,
+                            domain: RelocDomain::CalCave,
+                            offset: 0x04,
+                            addend_or_addr: 0x04,
+                        },
+                    ],
+                    symbols: vec![ExportedSymbol {
+                        name: format!("{name}_cal"),
+                        section: SectionId::CalCave,
+                        offset: 0x04,
+                        size: 4,
+                    }],
+                    hooks: vec![StpSymbolicHook {
+                        kind: HunkKind::HookCall,
+                        domain: RelocDomain::CodeCave,
+                        hook_address: hook_addr,
+                        target_offset_or_addr: 0,
+                    }],
+                }),
+                cal_defs: vec![CalDef {
+                    kind: caldef::CalDefKind::Scalar,
+                    name: format!("{name} Scalar"),
+                    description: "Unit test scalar".into(),
+                    category: name.into(),
+                    cal_offset: 0x04,
+                    data_type: caldef::CalDataType::U32,
+                    rows: 1,
+                    cols: 1,
+                    col_major: false,
+                    units: "raw".into(),
+                    equation: "X".into(),
+                    decimals: 0,
+                    min: None,
+                    max: None,
+                    x_axis: None,
+                    y_axis: None,
+                }],
+            };
+
+            let raw = p.to_bytes().unwrap();
+            StpPatch::from_bytes(&raw).unwrap()
+        };
+
+        let pa = make_patch_with_cal("alpha", 0x8009_60d0, 0x09_60d0, orig_hook_a);
+        let pb = make_patch_with_cal("beta", 0x8019_4b80, 0x19_4b80, orig_hook_b);
+        assert_eq!(pa.cal_defs.len(), 1);
+        assert_eq!(pb.cal_defs.len(), 1);
+
+        let placements =
+            inject_patches_into_buffer(&mut firmware, &[pa, pb], false, false).unwrap();
+        let exports: Vec<ExportPatchPlacement> =
+            placements.iter().map(PatchPlacement::to_export).collect();
+
+        let xdf = generate_tunerpro_xdf(&exports, firmware.len() as u32).unwrap();
+        assert!(xdf.contains("<title>alpha Scalar</title>"));
+        assert!(xdf.contains("mmedaddress=\"0x27CD04\""));
+        assert!(xdf.contains("<title>beta Scalar</title>"));
+        assert!(xdf.contains("mmedaddress=\"0x27CD14\""));
+
+        let xml = generate_patch_xml(&exports, firmware.len() as u32).unwrap();
+        assert!(xml.contains("name=\"alpha Scalar\""));
+        assert!(xml.contains("address=\"0x8087CD04\" file_offset=\"0x27CD04\""));
+        assert!(xml.contains("name=\"beta Scalar\""));
+        assert!(xml.contains("address=\"0x8087CD14\" file_offset=\"0x27CD14\""));
     }
 
     #[test]
@@ -2261,6 +2760,7 @@ mod tests {
                         target_offset_or_addr: 0,
                     }],
                 }),
+                cal_defs: Vec::new(),
             };
             StpPatch::from_bytes(&p.to_bytes().unwrap()).unwrap()
         };

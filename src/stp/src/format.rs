@@ -23,6 +23,7 @@
 //!   Optional v2 Relocation & Symbol Trailer (present when `version == 2` and `STP_FLAG_RELOCATABLE`):
 //!     Magic "STPR" (4B) + code/cal cave descriptors + TriCore relocations + exported symbols + symbolic hooks.
 
+use crate::caldef::{CalDef, read_cal_defs_trailer, write_cal_defs_trailer};
 use crate::elf::ExportedSymbol;
 use crate::reloc::{RelocDomain, SectionId, StpReloc};
 
@@ -31,6 +32,7 @@ pub const STP_RELOC_TRAILER_MAGIC: &[u8; 4] = b"STPR";
 pub const STP_VERSION_V1: u16 = 1;
 pub const STP_VERSION_V2: u16 = 2;
 pub const STP_FLAG_RELOCATABLE: u16 = 0x0001;
+pub const STP_FLAG_CAL_DEFS: u16 = 0x0002;
 pub const STP_HEADER_SIZE: usize = 72;
 
 pub const PFLASH0_BASE: u32 = 0x8000_0000;
@@ -160,7 +162,7 @@ pub struct StpRelocMeta {
     pub hooks: Vec<StpSymbolicHook>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct StpPatch {
     pub version: u16,
     pub flags: u16,
@@ -170,6 +172,7 @@ pub struct StpPatch {
     pub payload_crc32: u32,
     pub hunks: Vec<StpHunk>,
     pub reloc_meta: Option<StpRelocMeta>,
+    pub cal_defs: Vec<CalDef>,
 }
 
 /// Standard IEEE 802.3 CRC32 (matches `zlib.crc32`).
@@ -367,7 +370,7 @@ impl StpPatch {
             payload.extend_from_slice(&h.patch_bytes);
         }
 
-        let (version, flags) = if let Some(meta) = &self.reloc_meta {
+        let (mut version, mut flags) = if let Some(meta) = &self.reloc_meta {
             payload.extend_from_slice(STP_RELOC_TRAILER_MAGIC);
             write_cave_meta(&mut payload, &meta.code_cave);
             write_cave_meta(&mut payload, &meta.cal_cave);
@@ -412,6 +415,14 @@ impl StpPatch {
                 self.flags & !STP_FLAG_RELOCATABLE,
             )
         };
+
+        if !self.cal_defs.is_empty() {
+            write_cal_defs_trailer(&mut payload, &self.cal_defs)?;
+            flags |= STP_FLAG_CAL_DEFS;
+            version = version.max(STP_VERSION_V2);
+        } else {
+            flags &= !STP_FLAG_CAL_DEFS;
+        }
 
         let crc = crc32_ieee(&payload);
         let mut out = Vec::with_capacity(STP_HEADER_SIZE + payload.len());
@@ -576,6 +587,12 @@ impl StpPatch {
             None
         };
 
+        let cal_defs = if version >= STP_VERSION_V2 && (flags & STP_FLAG_CAL_DEFS) != 0 {
+            read_cal_defs_trailer(payload, &mut pos)?
+        } else {
+            Vec::new()
+        };
+
         if pos != payload.len() {
             return Err(format!(
                 "{} trailing bytes after .stp payload",
@@ -592,6 +609,7 @@ impl StpPatch {
             payload_crc32: expected_crc,
             hunks,
             reloc_meta,
+            cal_defs,
         })
     }
 
