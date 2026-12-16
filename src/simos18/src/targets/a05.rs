@@ -5,7 +5,9 @@
 //! exact stock A05 `.bin` in Ghidra; flash caves and hook sites belong in
 //! `tricore/simos18_a05.ld` and per-patch `patch.a05.json` manifests.
 
-use crate::signals::{EngineSignals, MultiMapSignals, RoRamVar, RwRamVar};
+use crate::signals::{
+    AxisLookupAsw, EngineSignals, Map2dLookupAsw, MultiMapSignals, RoRamVar, RwRamVar,
+};
 
 /// Zero-sized target marker type for Simos 18.10 `SCGA050` (`SCGA0531`).
 pub struct A05;
@@ -37,6 +39,16 @@ pub mod ram {
     pub const VLC_STATE_ADDR: usize = 0xD001_A4AB;
 }
 
+/// Verified stock ASW helper functions in PFLASH0 (`8V0906259Q__0002.bin` / `SCGA050`).
+pub mod fns {
+    /// 1D axis search / interpolation distribution helper (`FUN_80073be6`).
+    /// TriCore EABI: `(a4 = axis_ptr: *const u16, a5 = distrib_out: *mut u8, d4 = x_u16_zext: u32)`.
+    pub const SRV_AXIS_LOOKUP_U16_ADDR: usize = 0x8007_3BE6;
+    /// 2D bilinear `u16` map interpolation helper (`FUN_800741e0`).
+    /// TriCore EABI: `(a4 = map_ptr: *const u16, a5 = x_dist: *const u8, a6 = y_dist: *const u8) -> u16 in d2`.
+    pub const SRV_MAP_2D_LOOKUP_U16_ADDR: usize = 0x8007_41E0;
+}
+
 impl EngineSignals for A05 {
     const ENGINE_SPEED_N: RoRamVar<u16> = RoRamVar::new(ram::ENGINE_SPEED_N_ADDR);
     const PUT_SP: RoRamVar<u16> = RoRamVar::new(ram::PUT_SP_ADDR);
@@ -52,4 +64,12 @@ impl MultiMapSignals for A05 {
     const CRUISE_UP: RoRamVar<u8> = RoRamVar::new(ram::CRUISE_UP_ADDR);
     const VLC_STATE: RoRamVar<u8> = RoRamVar::new(ram::VLC_STATE_ADDR);
     const TACH_DISPLAY_N: RwRamVar<u16> = RwRamVar::new(ram::TACH_DISPLAY_N_ADDR);
+}
+
+impl AxisLookupAsw for A05 {
+    const SRV_AXIS_LOOKUP_U16_ADDR: usize = fns::SRV_AXIS_LOOKUP_U16_ADDR;
+}
+
+impl Map2dLookupAsw for A05 {
+    const SRV_MAP_2D_LOOKUP_U16_ADDR: usize = fns::SRV_MAP_2D_LOOKUP_U16_ADDR;
 }

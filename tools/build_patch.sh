@@ -211,6 +211,7 @@ run_tricore_tool tricore-elf-gcc \
     -mcpu=tc1791 \
     -std=gnu11 \
     -Os \
+    -foptimize-sibling-calls \
     -ffreestanding \
     -nostdlib \
     -fno-strict-aliasing \

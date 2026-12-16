@@ -444,7 +444,7 @@ mod tests {
         }
         let parsed = load_patch_elf(p).unwrap();
         let code = parsed.code.expect("swg.elf should have .text");
-        assert_eq!(code.bytes.len(), 36);
+        assert_eq!(code.bytes.len(), 32);
         assert!(parsed.symbols_by_name.contains_key("scoom_swg_axis1"));
         assert!(parsed.symbols_by_name.contains_key("scoom_swg_axis2"));
         assert!(
@@ -457,7 +457,7 @@ mod tests {
             parsed
                 .exported_symbols
                 .iter()
-                .any(|s| s.name == "scoom_swg_axis2" && s.offset == 0x12)
+                .any(|s| s.name == "scoom_swg_axis2" && s.offset == 0x10)
         );
     }
 
