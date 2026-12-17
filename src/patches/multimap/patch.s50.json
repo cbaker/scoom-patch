@@ -27,15 +27,63 @@
     },
     {
       "enabled": true,
+      "address": "0x800960D0",
+      "kind": "call",
+      "target_symbol": "scoom_mm_mpi_lookup"
+    },
+    {
+      "enabled": true,
+      "address": "0x80096114",
+      "kind": "call",
+      "target_symbol": "scoom_mm_mpi_lookup"
+    },
+    {
+      "enabled": true,
+      "address": "0x800AE1BC",
+      "kind": "call",
+      "target_symbol": "scoom_mm_lambda_lookup"
+    },
+    {
+      "enabled": true,
+      "address": "0x800AE1D2",
+      "kind": "call",
+      "target_symbol": "scoom_mm_lambda_lookup"
+    },
+    {
+      "enabled": true,
       "address": "0x80190178",
       "kind": "call",
       "target_symbol": "scoom_mm_put_sp_lookup"
     },
     {
       "enabled": true,
+      "address": "0x801C396A",
+      "kind": "call",
+      "target_symbol": "scoom_mm_ign_temp_fac_lookup"
+    },
+    {
+      "enabled": true,
       "address": "0x801DE5CA",
       "kind": "call",
       "target_symbol": "scoom_mm_cruise_task"
+    },
+    {
+      "enabled": true,
+      "address": "0x801E89B2",
+      "kind": "call",
+      "target_symbol": "scoom_mm_torque_lookup"
+    },
+    {
+      "enabled": true,
+      "address": "0x8089B486",
+      "kind": "call",
+      "target_symbol": "scoom_mm_ign_lookup"
+    },
+    {
+      "enabled": true,
+      "address": "0x8089B4E8",
+      "kind": "call",
+      "target_symbol": "scoom_mm_ign_lookup"
     },
     {
       "enabled": true,

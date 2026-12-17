@@ -2853,7 +2853,7 @@ mod tests {
                 .collect();
             assert_eq!(cal_syms.len(), 1);
             assert_eq!(cal_syms[0].name, "MULTIMAP_CAL");
-            assert_eq!(cal_syms[0].size, 1010);
+            assert_eq!(cal_syms[0].size, 2096);
 
             // Verify initial X-axis (2000..=7500 RPM) and Y-axis (0..=7 gear) in placed CAL_CAVE
             let cal_off = cal_syms[0].file_offset as usize;

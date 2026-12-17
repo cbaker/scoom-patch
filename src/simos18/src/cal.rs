@@ -110,6 +110,59 @@ pub fn lookup_1d_u16_volatile<const N: usize>(
     unsafe { core::ptr::read_volatile(val_ptr.add(N - 1)) }
 }
 
+/// Linear 1D table interpolation over a monotonically non-decreasing `u8` axis.
+///
+/// Out-of-range inputs saturate to the first or last table entry.
+pub fn lookup_1d_u8<const N: usize>(axis: &[u8; N], values: &[u8; N], x: u8) -> u8 {
+    lookup_1d_u8_volatile(&raw const *axis, &raw const *values, x)
+}
+
+/// Volatile 1D table interpolation over `u8` flash calibration arrays (`CAL_CAVE`).
+///
+/// Reads axis and table elements with `read_volatile` so LLVM fat-LTO cannot constant-fold
+/// default compile-time values that tuners later modify in flash (`.xdf` / WinOLS).
+pub fn lookup_1d_u8_volatile<const N: usize>(
+    axis: *const [u8; N],
+    values: *const [u8; N],
+    x: u8,
+) -> u8 {
+    if N == 0 {
+        return 0;
+    }
+    let axis_ptr = axis as *const u8;
+    let val_ptr = values as *const u8;
+
+    let first_x = unsafe { core::ptr::read_volatile(axis_ptr) };
+    if x <= first_x || N == 1 {
+        return unsafe { core::ptr::read_volatile(val_ptr) };
+    }
+    let last_x = unsafe { core::ptr::read_volatile(axis_ptr.add(N - 1)) };
+    if x >= last_x {
+        return unsafe { core::ptr::read_volatile(val_ptr.add(N - 1)) };
+    }
+
+    let mut i = 0;
+    let mut x0 = first_x;
+    while i + 1 < N {
+        let x1 = unsafe { core::ptr::read_volatile(axis_ptr.add(i + 1)) };
+        if x <= x1 {
+            let y0 = unsafe { core::ptr::read_volatile(val_ptr.add(i)) } as i32;
+            let span = x1.saturating_sub(x0) as i32;
+            if span == 0 {
+                return y0 as u8;
+            }
+            let pos = (x - x0) as i32;
+            let y1 = unsafe { core::ptr::read_volatile(val_ptr.add(i + 1)) } as i32;
+            let interp = y0 + (((y1 - y0) * pos) / span);
+            return interp as u8;
+        }
+        x0 = x1;
+        i += 1;
+    }
+
+    unsafe { core::ptr::read_volatile(val_ptr.add(N - 1)) }
+}
+
 /// Bilinear 2D table interpolation over monotonically non-decreasing `x_axis` and `y_axis`.
 ///
 /// Storage layout is row-major `map[y_index][x_index]` (`NY` rows of `NX` columns), matching
