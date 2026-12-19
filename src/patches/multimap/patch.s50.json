@@ -219,7 +219,7 @@
     },
     {
       "kind": "table2d",
-      "name": "Flex Fuel - put_sp Boost Adder (N x Gear)",
+      "name": "put_sp Boost Adder (N x Gear)",
       "category": "Flex Fuel",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x3F2",
@@ -237,7 +237,7 @@
     },
     {
       "kind": "table2d",
-      "name": "Flex Fuel - Lambda Setpoint Adder (N x MAF)",
+      "name": "Lambda Setpoint Adder (N x MAF)",
       "category": "Flex Fuel",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x4B2",
@@ -269,7 +269,7 @@
     },
     {
       "kind": "table2d",
-      "name": "Flex Fuel - Ignition Timing Adder (16 x 16)",
+      "name": "Ignition Timing Adder (16 x 16)",
       "category": "Flex Fuel",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x572",
@@ -301,7 +301,7 @@
     },
     {
       "kind": "table2d",
-      "name": "Flex Fuel - MPI Split Factor Adder (N x MAF)",
+      "name": "MPI Split Factor Adder (N x MAF)",
       "category": "Flex Fuel",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x672",
@@ -334,7 +334,7 @@
     {
       "id": "flex_eth_axis",
       "kind": "table1d",
-      "name": "Flex Fuel - Ethanol Content X-Axis",
+      "name": "Ethanol Content X-Axis",
       "category": "Flex Fuel",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x6C2",
@@ -349,7 +349,7 @@
     },
     {
       "kind": "table1d",
-      "name": "Flex Weight - put_sp Boost",
+      "name": "Weight: put_sp Boost",
       "category": "Flex Fuel",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x6CA",
@@ -365,7 +365,7 @@
     },
     {
       "kind": "table1d",
-      "name": "Flex Weight - Ignition Timing",
+      "name": "Weight: Ignition Timing",
       "category": "Flex Fuel",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x6D2",
@@ -381,7 +381,7 @@
     },
     {
       "kind": "table1d",
-      "name": "Flex Weight - Lambda Setpoint",
+      "name": "Weight: Lambda Setpoint",
       "category": "Flex Fuel",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x6DA",
@@ -397,7 +397,7 @@
     },
     {
       "kind": "table1d",
-      "name": "Flex Weight - MPI Split Factor",
+      "name": "Weight: MPI Split Factor",
       "category": "Flex Fuel",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x6E2",
@@ -413,7 +413,7 @@
     },
     {
       "kind": "table1d",
-      "name": "Flex Weight - IAT Ign Pull Multiplier",
+      "name": "Weight: IAT Ign Pull Multiplier",
       "category": "Flex Fuel",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x6EA",
@@ -429,7 +429,7 @@
     },
     {
       "kind": "table2d",
-      "name": "Map 1 - put_sp Boost Ceiling (N x Gear)",
+      "name": "put_sp Boost Ceiling (N x Gear)",
       "category": "Map 1",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x32",
@@ -447,7 +447,7 @@
     },
     {
       "kind": "scalar",
-      "name": "Map 1 - Flex Enable: Boost (put_sp)",
+      "name": "Flex Enable: Boost (put_sp)",
       "category": "Map 1",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x6F2",
@@ -461,7 +461,7 @@
     },
     {
       "kind": "scalar",
-      "name": "Map 1 - Flex Enable: Ignition",
+      "name": "Flex Enable: Ignition",
       "category": "Map 1",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x6F3",
@@ -475,7 +475,7 @@
     },
     {
       "kind": "scalar",
-      "name": "Map 1 - Flex Enable: Lambda",
+      "name": "Flex Enable: Lambda",
       "category": "Map 1",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x6F4",
@@ -489,7 +489,7 @@
     },
     {
       "kind": "scalar",
-      "name": "Map 1 - Flex Enable: MPI Split",
+      "name": "Flex Enable: MPI Split",
       "category": "Map 1",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x6F5",
@@ -503,7 +503,7 @@
     },
     {
       "kind": "scalar",
-      "name": "Map 1 - Flex Enable: IAT Ign Pull",
+      "name": "Flex Enable: IAT Ign Pull",
       "category": "Map 1",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x6F6",
@@ -517,7 +517,7 @@
     },
     {
       "kind": "table2d",
-      "name": "Map 2 - put_sp Boost Ceiling (N x Gear)",
+      "name": "put_sp Boost Ceiling (N x Gear)",
       "category": "Map 2",
       "symbol": "MULTIMAP_CAL",
       "offset": "0xF2",
@@ -535,7 +535,7 @@
     },
     {
       "kind": "scalar",
-      "name": "Map 2 - Flex Enable: Boost (put_sp)",
+      "name": "Flex Enable: Boost (put_sp)",
       "category": "Map 2",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x6F7",
@@ -549,7 +549,7 @@
     },
     {
       "kind": "scalar",
-      "name": "Map 2 - Flex Enable: Ignition",
+      "name": "Flex Enable: Ignition",
       "category": "Map 2",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x6F8",
@@ -563,7 +563,7 @@
     },
     {
       "kind": "scalar",
-      "name": "Map 2 - Flex Enable: Lambda",
+      "name": "Flex Enable: Lambda",
       "category": "Map 2",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x6F9",
@@ -577,7 +577,7 @@
     },
     {
       "kind": "scalar",
-      "name": "Map 2 - Flex Enable: MPI Split",
+      "name": "Flex Enable: MPI Split",
       "category": "Map 2",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x6FA",
@@ -591,7 +591,7 @@
     },
     {
       "kind": "scalar",
-      "name": "Map 2 - Flex Enable: IAT Ign Pull",
+      "name": "Flex Enable: IAT Ign Pull",
       "category": "Map 2",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x6FB",
@@ -605,7 +605,7 @@
     },
     {
       "kind": "table2d",
-      "name": "Map 3 - put_sp Boost Ceiling (N x Gear)",
+      "name": "put_sp Boost Ceiling (N x Gear)",
       "category": "Map 3",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x1B2",
@@ -623,7 +623,7 @@
     },
     {
       "kind": "scalar",
-      "name": "Map 3 - Flex Enable: Boost (put_sp)",
+      "name": "Flex Enable: Boost (put_sp)",
       "category": "Map 3",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x6FC",
@@ -637,7 +637,7 @@
     },
     {
       "kind": "scalar",
-      "name": "Map 3 - Flex Enable: Ignition",
+      "name": "Flex Enable: Ignition",
       "category": "Map 3",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x6FD",
@@ -651,7 +651,7 @@
     },
     {
       "kind": "scalar",
-      "name": "Map 3 - Flex Enable: Lambda",
+      "name": "Flex Enable: Lambda",
       "category": "Map 3",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x6FE",
@@ -665,7 +665,7 @@
     },
     {
       "kind": "scalar",
-      "name": "Map 3 - Flex Enable: MPI Split",
+      "name": "Flex Enable: MPI Split",
       "category": "Map 3",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x6FF",
@@ -679,7 +679,7 @@
     },
     {
       "kind": "scalar",
-      "name": "Map 3 - Flex Enable: IAT Ign Pull",
+      "name": "Flex Enable: IAT Ign Pull",
       "category": "Map 3",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x700",
@@ -693,7 +693,7 @@
     },
     {
       "kind": "table2d",
-      "name": "Map 4 - put_sp Boost Ceiling (N x Gear)",
+      "name": "put_sp Boost Ceiling (N x Gear)",
       "category": "Map 4",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x272",
@@ -711,7 +711,7 @@
     },
     {
       "kind": "scalar",
-      "name": "Map 4 - Flex Enable: Boost (put_sp)",
+      "name": "Flex Enable: Boost (put_sp)",
       "category": "Map 4",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x701",
@@ -725,7 +725,7 @@
     },
     {
       "kind": "scalar",
-      "name": "Map 4 - Flex Enable: Ignition",
+      "name": "Flex Enable: Ignition",
       "category": "Map 4",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x702",
@@ -739,7 +739,7 @@
     },
     {
       "kind": "scalar",
-      "name": "Map 4 - Flex Enable: Lambda",
+      "name": "Flex Enable: Lambda",
       "category": "Map 4",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x703",
@@ -753,7 +753,7 @@
     },
     {
       "kind": "scalar",
-      "name": "Map 4 - Flex Enable: MPI Split",
+      "name": "Flex Enable: MPI Split",
       "category": "Map 4",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x704",
@@ -767,7 +767,7 @@
     },
     {
       "kind": "scalar",
-      "name": "Map 4 - Flex Enable: IAT Ign Pull",
+      "name": "Flex Enable: IAT Ign Pull",
       "category": "Map 4",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x705",
@@ -781,7 +781,7 @@
     },
     {
       "kind": "table2d",
-      "name": "Map 5 - put_sp Boost Ceiling (N x Gear)",
+      "name": "put_sp Boost Ceiling (N x Gear)",
       "category": "Map 5",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x332",
@@ -799,7 +799,7 @@
     },
     {
       "kind": "scalar",
-      "name": "Map 5 - Flex Enable: Boost (put_sp)",
+      "name": "Flex Enable: Boost (put_sp)",
       "category": "Map 5",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x706",
@@ -813,7 +813,7 @@
     },
     {
       "kind": "scalar",
-      "name": "Map 5 - Flex Enable: Ignition",
+      "name": "Flex Enable: Ignition",
       "category": "Map 5",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x707",
@@ -827,7 +827,7 @@
     },
     {
       "kind": "scalar",
-      "name": "Map 5 - Flex Enable: Lambda",
+      "name": "Flex Enable: Lambda",
       "category": "Map 5",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x708",
@@ -841,7 +841,7 @@
     },
     {
       "kind": "scalar",
-      "name": "Map 5 - Flex Enable: MPI Split",
+      "name": "Flex Enable: MPI Split",
       "category": "Map 5",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x709",
@@ -855,7 +855,7 @@
     },
     {
       "kind": "scalar",
-      "name": "Map 5 - Flex Enable: IAT Ign Pull",
+      "name": "Flex Enable: IAT Ign Pull",
       "category": "Map 5",
       "symbol": "MULTIMAP_CAL",
       "offset": "0x70A",
