@@ -16,7 +16,12 @@ Clean-room reverse-engineering and `#![no_std]` Rust custom-patching workspace f
 - `reference/` — Reverse-engineering references:
   - `SC8S5031_C_OEM.a2l` (58 MiB, Simos 18.1 S50) and `SCGA0531_C_OEM.a2l` (67 MiB, Simos 18.10 A05).
 - `ghidra/` — Reproducible Ghidra project (`scoom-patch.gpr`, gitignored), `bootstrap.sh`, and Java scripts (`SetupSimos18MemoryMap.java`, `AnnotateStpPatch.java`).
-- `src/simos18/` — Shared `#![no_std]` Rust crate: TC1791 hardware map (`memory.rs`), volatile `mmio`, calibration math (`cal.rs`), and per-box-code definitions under `src/targets/` (`s50.rs`, `a05.rs`, ...).
+- `src/simos18/` — Shared `#![no_std]` Rust SDK crate for all ECU patches (check here before writing helpers in a patch crate):
+  - `cal.rs` — Panic-free calibration math: saturating narrowing casts (`sat_u8`, `sat_u16`, `sat_i8`, `sat_i16`), clamps (`clamp_u8`/`u16`/`i16`), Q7 fixed-point scaling (`Q7_UNITY`, `scale_signed_q7`, `scale_unsigned_q7`), offset-binary codecs (`decode_offset_*`, `encode_offset_*`), and 1D/2D `u8`/`u16` volatile flash table interpolation (`lookup_1d_*`, `lookup_2d_*`).
+  - `state.rs` — `.patch_ram` (`NOLOAD`) static state cell (`PatchStateCell<T>`) and periodic-task edge-triggered button debouncer (`poll_debounced_edge`, `DEBOUNCE_LATCHED`).
+  - `signals.rs` — Target-agnostic typed RAM descriptors (`RoRamVar<T>`, `RwRamVar<T>`) and capability traits (`EngineSignals`, `MultiMapSignals`, `FlexFuelSignals`, `AxisLookupAsw`, `Map2dLookupAsw`, `FlexFuelAsw`, `MultiMapAsw`).
+  - `mmio.rs` & `memory.rs` — Volatile load/store primitives and TC1791 address space mapping.
+  - `targets/` — Per-box-code verified RAM, CAL axis, and ASW function addresses (`s50.rs`, `a05.rs`, ...).
 - `src/patches/<name>/` — Custom `#![no_std]` Rust patch crates + `patch.json` manifests.
 - `tricore/` — Per-target TC1791 linker scripts (`simos18_s50.ld`, `simos18_template.ld`), freestanding `cbe_compat.h`, and `tricore_intrinsics.c`.
 - `docker/Dockerfile.tricore` — Container bundling `llvm-cbe` and `tricore-elf-gcc` (`scoom-patch-tricore:latest`).

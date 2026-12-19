@@ -43,9 +43,13 @@ cargo run --release -p stp -- create build/modified.bin --stock <file>.bin --nam
 
 ## Authoring Rules for Patch Crates (`src/patches/<name>`)
 
+- **Discover & reuse `src/simos18` utilities first (and upstream generic helpers)**:
+  - Before implementing math, fixed-point scaling, saturating casts, offset-binary encoding, 1D/2D table interpolation, `.patch_ram` state wrappers, or button debouncers inside a patch crate, inspect `src/simos18/src/` (`cal.rs`, `state.rs`, `signals.rs`, `mmio.rs`, `memory.rs`).
+  - Keep `src/patches/<name>` focused purely on feature logic and hook wiring. Whenever a new helper is target-agnostic and reusable across patches (e.g. fixed-point/ECU math, table lookups, timers/debouncers, `.patch_ram` containers, or ASW/RAM capability traits), place it in `src/simos18` with unit tests rather than duplicating it in a patch crate.
+- **Modularize multi-feature patch crates**: Once a patch crate grows beyond a single hook or concern, split `src/patches/<name>/src/` into focused submodules (e.g. `cal.rs`, `nvm.rs`, `switch.rs`, `<feature>.rs`, `tests.rs`) with `lib.rs` acting as the crate root for re-exports, `.cal_cave`/`.patch_ram` statics, and `scoom_*` `extern "C"` hook entry points. Cargo compiles the crate into a single `.bc` unit with zero code-size penalty.
 - Add new patch crates to workspace `members` in root `Cargo.toml` and forward target features (`default = ["target-s50"]`, `target-s50 = ["simos18/target-s50"]`, `target-a05 = ["simos18/target-a05"]`).
 - Keep target code strictly `#![no_std]` (`#![cfg_attr(target_os = "none", no_std)]`), zero heap, panic-free.
-- **Abstract RAM & ASW calls**: Program against `simos18::signals` capability traits (`EngineSignals`, `AxisLookupAsw`, `RoRamVar<T>`, `RwRamVar<T>`) and `simos18::targets::ActiveTarget` instead of hardcoding `targets::s50` in patch crates, so building for `a05` or another ASW only requires `TARGET=<id>`.
+- **Abstract RAM & ASW calls**: Program against `simos18::signals` capability traits (`EngineSignals`, `AxisLookupAsw`, `Map2dLookupAsw`, `FlexFuelSignals`, `FlexFuelAsw`, `RoRamVar<T>`, `RwRamVar<T>`) and `simos18::targets::ActiveTarget` instead of hardcoding `targets::s50` in patch crates, so building for `a05` or another ASW only requires `TARGET=<id>`.
 - Use `#[repr(C)]`, fixed-width types (`u8`/`u16`/`u32`/`i16`/`i32`/`f32`), and `#[unsafe(no_mangle)] pub extern "C"` for hook entry points so symbols survive into `.sym`.
 - Linker sections (`tricore/simos18_sections.ld`, paired with auto-generated `build/<name>/auto_caves.ld` from `stp find-cave`):
   - `.text` / `.rodata` -> `CODE_CAVE` (`KEEP(*(.text.scoom_*))`)

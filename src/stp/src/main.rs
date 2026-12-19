@@ -276,6 +276,7 @@ fn resolve_manifest_cal_defs(
             }
             AxisSpecManifest::Inline {
                 symbol,
+                address,
                 offset,
                 data_type,
                 count,
@@ -283,6 +284,28 @@ fn resolve_manifest_cal_defs(
                 equation,
                 decimals,
             } => {
+                let cnt = count.unwrap_or(expected_count);
+                if cnt != expected_count {
+                    return Err(format!(
+                        "cal_def '{parent_name}' {axis_label} count {cnt} != expected {expected_count}"
+                    ));
+                }
+                if let Some(fixed_addr) = address {
+                    // Validate fixed TC1791 flash address (e.g. stock OEM `AXIS_PTS` data).
+                    let _ = format::simos18_addr_to_file_offset(*fixed_addr).map_err(|e| {
+                        format!(
+                            "cal_def '{parent_name}' {axis_label} address 0x{fixed_addr:08X}: {e}"
+                        )
+                    })?;
+                    return Ok(CalAxisSpec {
+                        cal_offset: *fixed_addr,
+                        data_type: *data_type,
+                        count: cnt,
+                        units: units.clone(),
+                        equation: equation.clone(),
+                        decimals: *decimals,
+                    });
+                }
                 let sym_off = match symbol {
                     Some(sym) => {
                         resolve_cal_symbol_offset(sym, cal_base, cal_len, parsed_elf, symbols)?
@@ -292,12 +315,6 @@ fn resolve_manifest_cal_defs(
                 let ax_off = sym_off.checked_add(*offset).ok_or_else(|| {
                     format!("cal_def '{parent_name}' {axis_label} offset overflow")
                 })?;
-                let cnt = count.unwrap_or(expected_count);
-                if cnt != expected_count {
-                    return Err(format!(
-                        "cal_def '{parent_name}' {axis_label} count {cnt} != expected {expected_count}"
-                    ));
-                }
                 let ax = CalAxisSpec {
                     cal_offset: ax_off,
                     data_type: *data_type,
@@ -2853,7 +2870,7 @@ mod tests {
                 .collect();
             assert_eq!(cal_syms.len(), 1);
             assert_eq!(cal_syms[0].name, "MULTIMAP_CAL");
-            assert_eq!(cal_syms[0].size, 1010);
+            assert_eq!(cal_syms[0].size, 1804);
 
             // Verify initial X-axis (2000..=7500 RPM) and Y-axis (0..=7 gear) in placed CAL_CAVE
             let cal_off = cal_syms[0].file_offset as usize;

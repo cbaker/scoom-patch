@@ -147,6 +147,23 @@ pub type SrvAxisLookupU16Fn =
 pub type SrvMap2dLookupU16Fn =
     unsafe extern "C" fn(map_ptr: *const u16, x_dist: *const u8, y_dist: *const u8) -> u32;
 
+/// Stock Simos 18 / 18.10 2D `u8` bilinear map interpolation service function pointer type.
+///
+/// TriCore EABI: `(a4 = map_ptr, a5 = x_dist, a6 = y_dist) -> u8_zext in d2`.
+pub type SrvMap2dLookupU8Fn =
+    unsafe extern "C" fn(map_ptr: *const u8, x_dist: *const u8, y_dist: *const u8) -> u32;
+
+/// Stock Simos 18 / 18.10 combined `(u8 X-axis, u16 Y-axis)` 2D `u8` map lookup service.
+///
+/// TriCore EABI: `(a4 = map_ptr, a5 = x_axis_u8, a6 = y_axis_u16, d4 = x_u8_zext, d5 = y_u16_zext) -> u8_zext in d2`.
+pub type SrvAxisMap2dLookupU8Fn = unsafe extern "C" fn(
+    map_ptr: *const u8,
+    x_axis_ptr: *const u8,
+    y_axis_ptr: *const u16,
+    x_u8_zext: u32,
+    y_u16_zext: u32,
+) -> u32;
+
 /// Zero-argument stock periodic ASW task function pointer type.
 pub type VoidTaskFn = unsafe extern "C" fn();
 
@@ -318,6 +335,56 @@ pub trait MultiMapAsw {
     unsafe fn call_stock_nvm_reset() {
         let f: VoidTaskFn = unsafe { core::mem::transmute(Self::STOCK_NVM_RESET_ADDR) };
         unsafe { f() };
+    }
+}
+
+/// Ethanol content and ignition load RAM signals used by flex-fuel tuning.
+pub trait FlexFuelSignals {
+    /// `fac_afu_ratio` (`u8`) — Alternative fuel (ethanol) content ratio (`0..=128` -> `0%..=100%`).
+    const ETHANOL_RATIO: RoRamVar<u8>;
+    /// `maf_fg_cyl_ign[0][2]` (`u16`) — Fresh gas mass flow per stroke used for ignition maps.
+    const IGN_LOAD_MAF: RoRamVar<u16>;
+
+    #[inline(always)]
+    unsafe fn read_ethanol_ratio() -> u8 {
+        unsafe { Self::ETHANOL_RATIO.read() }
+    }
+
+    #[inline(always)]
+    unsafe fn read_ign_load_maf() -> u16 {
+        unsafe { Self::IGN_LOAD_MAF.read() }
+    }
+}
+
+/// Verified stock ASW lookup helpers and calibration axes used by flex-fuel hooks.
+pub trait FlexFuelAsw {
+    /// Verified PFLASH0 entry point of the stock 2D `u8` bilinear map interpolation helper.
+    const SRV_MAP_2D_LOOKUP_U8_ADDR: usize;
+    /// Verified PFLASH0 entry point of the stock combined `(u8 X, u16 Y) -> u8` 2D map helper.
+    const SRV_AXIS_MAP_2D_LOOKUP_U8_ADDR: usize;
+    /// Stock 16-point ignition engine-speed (`N`) axis (`ldpm_n_ip_iga_bas_igsp`).
+    const IGN_N_AXIS_ADDR: usize;
+    /// Stock 16-point ignition load (`MAF`) axis (`ldpm_maf_ip_iga_bas_igsp`).
+    const IGN_MAF_AXIS_ADDR: usize;
+
+    #[inline(always)]
+    unsafe fn srv_map_2d_lookup_u8(map_ptr: *const u8, x_dist: *const u8, y_dist: *const u8) -> u8 {
+        let raw_fn = Self::SRV_MAP_2D_LOOKUP_U8_ADDR as *const ();
+        let srv_lookup: SrvMap2dLookupU8Fn = unsafe { core::mem::transmute(raw_fn) };
+        (unsafe { srv_lookup(map_ptr, x_dist, y_dist) } & 0xFF) as u8
+    }
+
+    #[inline(always)]
+    unsafe fn srv_axis_map_2d_lookup_u8(
+        map_ptr: *const u8,
+        x_axis_ptr: *const u8,
+        y_axis_ptr: *const u16,
+        x_u8_zext: u32,
+        y_u16_zext: u32,
+    ) -> u8 {
+        let raw_fn = Self::SRV_AXIS_MAP_2D_LOOKUP_U8_ADDR as *const ();
+        let srv_lookup: SrvAxisMap2dLookupU8Fn = unsafe { core::mem::transmute(raw_fn) };
+        (unsafe { srv_lookup(map_ptr, x_axis_ptr, y_axis_ptr, x_u8_zext, y_u16_zext) } & 0xFF) as u8
     }
 }
 

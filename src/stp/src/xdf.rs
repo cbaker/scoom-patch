@@ -87,9 +87,15 @@ struct ResolvedCalItem {
 }
 
 fn resolve_axis(cal_base: u32, ax: &CalAxisSpec) -> Result<ResolvedAxis, String> {
-    let addr = cal_base
-        .checked_add(ax.cal_offset)
-        .ok_or_else(|| "calibration axis address overflow".to_string())?;
+    // Values >= 0x8000_0000 encode an absolute TC1791 flash address (e.g. stock OEM `AXIS_PTS`);
+    // smaller values are relative byte offsets inside `CAL_CAVE`.
+    let addr = if ax.cal_offset >= 0x8000_0000 {
+        ax.cal_offset
+    } else {
+        cal_base
+            .checked_add(ax.cal_offset)
+            .ok_or_else(|| "calibration axis address overflow".to_string())?
+    };
     let file_offset = simos18_addr_to_file_offset(addr)?;
     Ok(ResolvedAxis {
         tc1791_address: addr,
@@ -249,11 +255,16 @@ fn fallback_grid_dims(byte_len: u32) -> (u16, u16) {
 fn write_xdf_axis_flash(out: &mut String, axis_id: &str, ax: &ResolvedAxis) {
     let type_flags = ax.data_type.xdf_type_flags();
     let elem_bits = ax.data_type.bit_size();
+    let count_attr = if axis_id == "y" {
+        "mmedrowcount"
+    } else {
+        "mmedcolcount"
+    };
     let _ = writeln!(out, "    <XDFAXIS id=\"{axis_id}\" uniqueid=\"0x0\">");
     let _ = writeln!(
         out,
         "      <EMBEDDEDDATA mmedtypeflags=\"0x{type_flags:02X}\" mmedaddress=\"0x{:X}\" \
-         mmedelementsizebits=\"{elem_bits}\" mmedcolcount=\"{}\" mmedmajorstridebits=\"{elem_bits}\" \
+         mmedelementsizebits=\"{elem_bits}\" {count_attr}=\"{}\" mmedmajorstridebits=\"{elem_bits}\" \
          mmedminorstridebits=\"0\" />",
         ax.file_offset, ax.count
     );
@@ -380,9 +391,15 @@ pub fn generate_tunerpro_xdf(
         }
         let elem_bits = item.data_type.bit_size();
 
+        let range_flags: u32 = (if item.min.is_some() { 0x10 } else { 0 })
+            | (if item.max.is_some() { 0x20 } else { 0 });
+
         match item.kind {
             CalDefKind::Scalar => {
-                let _ = writeln!(out, "  <XDFCONSTANT uniqueid=\"0x{uid:X}\">");
+                let _ = writeln!(
+                    out,
+                    "  <XDFCONSTANT uniqueid=\"0x{uid:X}\" flags=\"0x{range_flags:X}\">"
+                );
                 let _ = writeln!(out, "    <title>{}</title>", xml_escape(&item.name));
                 if !item.description.is_empty() {
                     let _ = writeln!(
@@ -422,7 +439,10 @@ pub fn generate_tunerpro_xdf(
                 out.push_str("  </XDFCONSTANT>\n");
             }
             CalDefKind::Table1D | CalDefKind::Table2D => {
-                let _ = writeln!(out, "  <XDFTABLE uniqueid=\"0x{uid:X}\" flags=\"0x0\">");
+                let _ = writeln!(
+                    out,
+                    "  <XDFTABLE uniqueid=\"0x{uid:X}\" flags=\"0x{range_flags:X}\">"
+                );
                 let _ = writeln!(out, "    <title>{}</title>", xml_escape(&item.name));
                 if !item.description.is_empty() {
                     let _ = writeln!(
@@ -460,9 +480,11 @@ pub fn generate_tunerpro_xdf(
                 let _ = writeln!(out, "      <decimalpl>{}</decimalpl>", item.decimals);
                 if let Some(min) = item.min {
                     let _ = writeln!(out, "      <min>{min:.6}</min>");
+                    let _ = writeln!(out, "      <rangelow>{min:.6}</rangelow>");
                 }
                 if let Some(max) = item.max {
                     let _ = writeln!(out, "      <max>{max:.6}</max>");
+                    let _ = writeln!(out, "      <rangehigh>{max:.6}</rangehigh>");
                 }
                 out.push_str("      <outputtype>1</outputtype>\n");
                 let _ = writeln!(
