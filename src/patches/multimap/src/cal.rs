@@ -16,10 +16,17 @@ pub const FLEX_WEIGHT_AXIS_LEN: usize = 8;
 /// Number of independent flex-fuel weighting channels (`put_sp`, `ign`, `lambda`, `torque`, `mpi`, `ign_temp_fac`).
 pub const FLEX_NUM_WEIGHTS: usize = 6;
 
-/// Flex-fuel 2D table sizes matching OEM Simos 18.1 (`SC800S50`) map dimensions.
+/// Flex-fuel 2D table sizes matching OEM Simos 18.1 (`SC800S50`) / 18.10 (`SCGA050`) map dimensions.
 pub const FLEX_LAMBDA_LEN: usize = 12 * 8; // 96 x u16 (192 B), `ip_lamb_bas_hpdi/mpi`
 pub const FLEX_TORQUE_LEN: usize = 20 * 7; // 140 x u16 (280 B), `ip_tq_pow_max_mt`
-pub const FLEX_IGN_LEN: usize = 16 * 16; // 256 x u8 (256 B), `ip_iga_bas` / `ip_iga_bas_cmb_mod_cor`
+/// Stock ignition `N` axis length (`16` on Simos 18.1 `S50`, `18` on Simos 18.10 `A05`).
+#[cfg(feature = "target-a05")]
+pub const FLEX_IGN_X_LEN: usize = 18;
+/// Stock ignition `N` axis length (`16` on Simos 18.1 `S50`, `18` on Simos 18.10 `A05`).
+#[cfg(not(feature = "target-a05"))]
+pub const FLEX_IGN_X_LEN: usize = 16;
+pub const FLEX_IGN_Y_LEN: usize = 16;
+pub const FLEX_IGN_LEN: usize = FLEX_IGN_X_LEN * FLEX_IGN_Y_LEN; // 256 B (S50) / 288 B (A05)
 pub const FLEX_MPI_LEN: usize = 8 * 10; // 80 x u8 (80 B), `ip_fac_opp_mpi_2_pls_1(_max)`
 
 /// Weight channel indices inside `FlexFuelCal::weights` and `FlexFuelState::weights`.

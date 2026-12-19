@@ -45,7 +45,6 @@ pub use switch::{
     tach_override_value,
 };
 
-#[cfg(feature = "target-s50")]
 use simos18::targets::ActiveTarget;
 
 /// Exported `CAL_CAVE` calibration table block (`PFLASH1`).
@@ -62,13 +61,11 @@ pub static MULTIMAP_STATE: StateCell = StateCell::new(MultiMapState::zeroed());
 // TriCore TC1791 `extern "C"` Hook Entry Points (`KEEP(*(.text.scoom_*))`)
 // ============================================================================
 
-#[cfg(feature = "target-s50")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn scoom_mm_nvm_load(nvm_buf: *const u16) {
     unsafe { run_nvm_load::<ActiveTarget>(MULTIMAP_STATE.get(), &raw const MULTIMAP_CAL, nvm_buf) };
 }
 
-#[cfg(feature = "target-s50")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn scoom_mm_nvm_store(nvm_buf: *mut u16) {
     unsafe {
@@ -76,25 +73,21 @@ pub unsafe extern "C" fn scoom_mm_nvm_store(nvm_buf: *mut u16) {
     };
 }
 
-#[cfg(feature = "target-s50")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn scoom_mm_nvm_reset() {
     unsafe { run_nvm_reset::<ActiveTarget>(MULTIMAP_STATE.get(), &raw const MULTIMAP_CAL) };
 }
 
-#[cfg(feature = "target-s50")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn scoom_mm_cruise_task() {
     unsafe { run_cruise_task::<ActiveTarget>(MULTIMAP_STATE.get(), &raw const MULTIMAP_CAL) };
 }
 
-#[cfg(feature = "target-s50")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn scoom_mm_tach_display() {
     unsafe { run_tach_display::<ActiveTarget>(MULTIMAP_STATE.get(), &raw const MULTIMAP_CAL) };
 }
 
-#[cfg(feature = "target-s50")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn scoom_mm_put_sp_lookup(
     stock_map_ptr: *const u16,
@@ -112,7 +105,6 @@ pub unsafe extern "C" fn scoom_mm_put_sp_lookup(
     }
 }
 
-#[cfg(feature = "target-s50")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn scoom_mm_ign_lookup(
     stock_map_ptr: *const u8,
@@ -130,7 +122,6 @@ pub unsafe extern "C" fn scoom_mm_ign_lookup(
     }
 }
 
-#[cfg(feature = "target-s50")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn scoom_mm_lambda_lookup(
     stock_map_ptr: *const u16,
@@ -148,7 +139,6 @@ pub unsafe extern "C" fn scoom_mm_lambda_lookup(
     }
 }
 
-#[cfg(feature = "target-s50")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn scoom_mm_torque_lookup(
     stock_map_ptr: *const u16,
@@ -166,7 +156,6 @@ pub unsafe extern "C" fn scoom_mm_torque_lookup(
     }
 }
 
-#[cfg(feature = "target-s50")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn scoom_mm_mpi_lookup(
     stock_map_ptr: *const u8,
@@ -184,7 +173,6 @@ pub unsafe extern "C" fn scoom_mm_mpi_lookup(
     }
 }
 
-#[cfg(feature = "target-s50")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn scoom_mm_ign_temp_fac_lookup(
     stock_map_ptr: *const u8,
