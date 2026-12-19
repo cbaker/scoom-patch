@@ -88,6 +88,8 @@ pub enum AxisSpecManifest {
     Ref(String),
     Inline {
         symbol: Option<String>,
+        /// Optional fixed TC1791 flash address (e.g. OEM stock `AXIS_PTS` data address `0xA08xxxxx`).
+        address: Option<u32>,
         offset: u32,
         data_type: CalDataType,
         count: Option<u16>,
@@ -428,6 +430,10 @@ fn parse_axis_manifest(val: &JsonVal, field: &str) -> Result<AxisSpecManifest, S
         .get("symbol")
         .and_then(JsonVal::as_str)
         .map(str::to_string);
+    let address = match m.get("address") {
+        Some(v) => Some(v.as_u32()?),
+        None => None,
+    };
     let offset = match m.get("offset") {
         Some(v) => v.as_u32()?,
         None => 0,
@@ -468,6 +474,7 @@ fn parse_axis_manifest(val: &JsonVal, field: &str) -> Result<AxisSpecManifest, S
     };
     Ok(AxisSpecManifest::Inline {
         symbol,
+        address,
         offset,
         data_type,
         count,

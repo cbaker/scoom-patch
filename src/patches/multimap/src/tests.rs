@@ -202,9 +202,9 @@ fn reset_mocks() {
 
 #[test]
 fn binary_layout_of_cal_and_state_is_packed_and_xdf_stable() {
-    assert_eq!(size_of::<FlexMapEnables>(), 6);
-    assert_eq!(size_of::<FlexFuelCal>(), 1086);
-    assert_eq!(size_of::<MultiMapCal>(), 2096);
+    assert_eq!(size_of::<FlexMapEnables>(), 5);
+    assert_eq!(size_of::<FlexFuelCal>(), 794);
+    assert_eq!(size_of::<MultiMapCal>(), 1804);
 
     assert_eq!(offset_of!(MultiMapCal, map_count), 0x00);
     assert_eq!(offset_of!(MultiMapCal, default_map), 0x01);
@@ -220,12 +220,11 @@ fn binary_layout_of_cal_and_state_is_packed_and_xdf_stable() {
 
     assert_eq!(offset_of!(FlexFuelCal, put_sp_adder), 0x000);
     assert_eq!(offset_of!(FlexFuelCal, lambda_adder), 0x0C0);
-    assert_eq!(offset_of!(FlexFuelCal, torque_adder), 0x180);
-    assert_eq!(offset_of!(FlexFuelCal, ign_adder), 0x298);
-    assert_eq!(offset_of!(FlexFuelCal, mpi_adder), 0x398);
-    assert_eq!(offset_of!(FlexFuelCal, eth_axis), 0x3E8);
-    assert_eq!(offset_of!(FlexFuelCal, weights), 0x3F0);
-    assert_eq!(offset_of!(FlexFuelCal, map_enables), 0x420);
+    assert_eq!(offset_of!(FlexFuelCal, ign_adder), 0x180);
+    assert_eq!(offset_of!(FlexFuelCal, mpi_adder), 0x280);
+    assert_eq!(offset_of!(FlexFuelCal, eth_axis), 0x2D0);
+    assert_eq!(offset_of!(FlexFuelCal, weights), 0x2D8);
+    assert_eq!(offset_of!(FlexFuelCal, map_enables), 0x300);
 
     assert_eq!(size_of::<FlexFuelState>(), 16);
     assert_eq!(size_of::<MultiMapState>(), 32);
@@ -277,9 +276,10 @@ fn cold_boot_garbage_ram_self_heals_and_nvm_persists_across_ignition_cycles() {
             last_ign_adder: 1,
             last_mpi_adder: 2,
             last_ign_temp_fac: 3,
+            _pad: 4,
             last_put_sp_delta: -999,
             last_lambda_delta: 888,
-            last_torque_delta: 777,
+            _reserved: 777,
         },
     };
 
@@ -558,9 +558,6 @@ fn flex_fuel_weights_interpolate_ethanol_content_and_scale_all_six_channels() {
     // Flex lambda adder = -200 raw (richer -> 32768 - 200).
     cal.flex.lambda_adder = [FLEX_U16_ZERO_OFFSET - 200; FLEX_LAMBDA_LEN];
 
-    // Flex max torque adder = +1000 raw (unsigned).
-    cal.flex.torque_adder = [1000; FLEX_TORQUE_LEN];
-
     // Flex MPI split factor adder = +20 raw (128 + 20 = 148; 2x step -> +40 at weight 1.0).
     cal.flex.mpi_adder = [FLEX_MPI_ZERO_OFFSET + 20; FLEX_MPI_LEN];
 
@@ -579,7 +576,6 @@ fn flex_fuel_weights_interpolate_ethanol_content_and_scale_all_six_channels() {
     assert_eq!(state.flex.weights[WEIGHT_PUT_SP], 64);
     assert_eq!(state.flex.weights[WEIGHT_IGN], 64);
     assert_eq!(state.flex.weights[WEIGHT_LAMBDA], 64);
-    assert_eq!(state.flex.weights[WEIGHT_TORQUE], 64);
     assert_eq!(state.flex.weights[WEIGHT_MPI], 64);
     // Midpoint between x=58 (y=99) and x=77 (y=89): 99 + (-10 * 6)/19 = 96.
     assert_eq!(state.flex.weights[WEIGHT_IGN_TEMP_FAC], 96);
@@ -625,20 +621,6 @@ fn flex_fuel_weights_interpolate_ethanol_content_and_scale_all_six_channels() {
     };
     assert_eq!(out_lam, 1948);
     assert_eq!(state.flex.last_lambda_delta, -100);
-
-    // Torque max: stock 12000 + (1000 * 64 / 128) = 12500.
-    MOCK_STOCK_U16_MAP.with(|c| c.set(12_000));
-    let out_tq = unsafe {
-        run_torque_lookup::<MockEcu>(
-            &raw mut state,
-            &raw const cal,
-            stock_u16_other.as_ptr(),
-            dummy_dist.as_ptr(),
-            dummy_dist.as_ptr(),
-        )
-    };
-    assert_eq!(out_tq, 12_500);
-    assert_eq!(state.flex.last_torque_delta, 500);
 
     // MPI split: stock 100 + 2 * (20 * 64 / 128) = 120.
     MOCK_STOCK_U8_MAP.with(|c| c.set(100));
@@ -743,12 +725,6 @@ fn flex_fuel_adders_saturate_cleanly_on_extreme_positive_and_negative_values() {
     assert_eq!(
         unsafe { apply_flex_lambda(&raw mut state, 1_000, 0, true) },
         0
-    );
-
-    // Torque saturation at 65535.
-    assert_eq!(
-        unsafe { apply_flex_torque(&raw mut state, 60_000, 20_000, true) },
-        65_535
     );
 
     // MPI saturation at 0 and 255.

@@ -24,18 +24,18 @@ mod tests;
 
 pub use cal::{
     DEFAULT_ETH_AXIS, DEFAULT_LINEAR_WEIGHT, DEFAULT_TACH_STEP_RAW, DEFAULT_UNITY_WEIGHT,
-    FLEX_IGN_LEN, FLEX_IGN_ZERO_OFFSET, FLEX_LAMBDA_LEN, FLEX_MPI_LEN, FLEX_MPI_ZERO_OFFSET,
-    FLEX_NUM_WEIGHTS, FLEX_TORQUE_LEN, FLEX_U16_ZERO_OFFSET, FLEX_WEIGHT_AXIS_LEN,
-    FLEX_WEIGHT_UNITY, FlexFuelCal, FlexFuelState, FlexMapEnables, MultiMapCal, MultiMapState,
-    NUM_MAPS, NVM_SLOT_U16_INDEX, NVM_TAG_MASK, NVM_TAG_VALUE, PUT_SP_DEFAULT_4000_HPA_RAW,
-    PUT_SP_X_LEN, PUT_SP_Y_LEN, STATE_MAGIC, StateCell, TRIGGER_CRUISE_CANCEL,
-    TRIGGER_CRUISE_RESUME, WEIGHT_IGN, WEIGHT_IGN_TEMP_FAC, WEIGHT_LAMBDA, WEIGHT_MPI,
-    WEIGHT_PUT_SP, WEIGHT_TORQUE, ensure_state_initialized,
+    FLEX_IGN_LEN, FLEX_IGN_X_LEN, FLEX_IGN_Y_LEN, FLEX_IGN_ZERO_OFFSET, FLEX_LAMBDA_LEN,
+    FLEX_MPI_LEN, FLEX_MPI_ZERO_OFFSET, FLEX_NUM_WEIGHTS, FLEX_U16_ZERO_OFFSET,
+    FLEX_WEIGHT_AXIS_LEN, FLEX_WEIGHT_UNITY, FlexFuelCal, FlexFuelState, FlexMapEnables,
+    MultiMapCal, MultiMapState, NUM_MAPS, NVM_SLOT_U16_INDEX, NVM_TAG_MASK, NVM_TAG_VALUE,
+    PUT_SP_DEFAULT_4000_HPA_RAW, PUT_SP_X_LEN, PUT_SP_Y_LEN, STATE_MAGIC, StateCell,
+    TRIGGER_CRUISE_CANCEL, TRIGGER_CRUISE_RESUME, WEIGHT_IGN, WEIGHT_IGN_TEMP_FAC, WEIGHT_LAMBDA,
+    WEIGHT_MPI, WEIGHT_PUT_SP, ensure_state_initialized,
 };
 pub use flex::{
-    apply_flex_ign, apply_flex_ign_temp_fac, apply_flex_lambda, apply_flex_mpi, apply_flex_torque,
+    apply_flex_ign, apply_flex_ign_temp_fac, apply_flex_lambda, apply_flex_mpi,
     evaluate_map_put_sp, run_ign_lookup, run_ign_temp_fac_lookup, run_lambda_lookup,
-    run_mpi_lookup, run_put_sp_lookup, run_torque_lookup, update_flex_weights,
+    run_mpi_lookup, run_put_sp_lookup, update_flex_weights,
 };
 pub use nvm::{
     nvm_load_state, nvm_reset_state, nvm_store_state, run_nvm_load, run_nvm_reset, run_nvm_store,
@@ -130,23 +130,6 @@ pub unsafe extern "C" fn scoom_mm_lambda_lookup(
 ) -> u32 {
     unsafe {
         run_lambda_lookup::<ActiveTarget>(
-            MULTIMAP_STATE.get(),
-            &raw const MULTIMAP_CAL,
-            stock_map_ptr,
-            x_dist,
-            y_dist,
-        )
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn scoom_mm_torque_lookup(
-    stock_map_ptr: *const u16,
-    x_dist: *const u8,
-    y_dist: *const u8,
-) -> u32 {
-    unsafe {
-        run_torque_lookup::<ActiveTarget>(
             MULTIMAP_STATE.get(),
             &raw const MULTIMAP_CAL,
             stock_map_ptr,

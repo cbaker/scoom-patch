@@ -13,12 +13,11 @@ pub const PUT_SP_Y_LEN: usize = 8;
 
 /// Number of breakpoints in the shared ethanol-content weight axis (`0%..=100%`).
 pub const FLEX_WEIGHT_AXIS_LEN: usize = 8;
-/// Number of independent flex-fuel weighting channels (`put_sp`, `ign`, `lambda`, `torque`, `mpi`, `ign_temp_fac`).
-pub const FLEX_NUM_WEIGHTS: usize = 6;
+/// Number of independent flex-fuel weighting channels (`put_sp`, `ign`, `lambda`, `mpi`, `ign_temp_fac`).
+pub const FLEX_NUM_WEIGHTS: usize = 5;
 
 /// Flex-fuel 2D table sizes matching OEM Simos 18.1 (`SC800S50`) / 18.10 (`SCGA050`) map dimensions.
 pub const FLEX_LAMBDA_LEN: usize = 12 * 8; // 96 x u16 (192 B), `ip_lamb_bas_hpdi/mpi`
-pub const FLEX_TORQUE_LEN: usize = 20 * 7; // 140 x u16 (280 B), `ip_tq_pow_max_mt`
 /// Stock ignition `N` axis length (`16` on Simos 18.1 `S50`, `18` on Simos 18.10 `A05`).
 #[cfg(feature = "target-a05")]
 pub const FLEX_IGN_X_LEN: usize = 18;
@@ -33,9 +32,8 @@ pub const FLEX_MPI_LEN: usize = 8 * 10; // 80 x u8 (80 B), `ip_fac_opp_mpi_2_pls
 pub const WEIGHT_PUT_SP: usize = 0;
 pub const WEIGHT_IGN: usize = 1;
 pub const WEIGHT_LAMBDA: usize = 2;
-pub const WEIGHT_TORQUE: usize = 3;
-pub const WEIGHT_MPI: usize = 4;
-pub const WEIGHT_IGN_TEMP_FAC: usize = 5;
+pub const WEIGHT_MPI: usize = 3;
+pub const WEIGHT_IGN_TEMP_FAC: usize = 4;
 
 /// Neutral/zero-delta raw values for offset-binary flex adder tables.
 pub const FLEX_U16_ZERO_OFFSET: u16 = 0x8000; // 32768 -> 0.0 hPa / 0.0 lambda
@@ -73,14 +71,13 @@ pub const NVM_TAG_VALUE: u16 = 0xA500;
 pub const TRIGGER_CRUISE_CANCEL: u8 = 0;
 pub const TRIGGER_CRUISE_RESUME: u8 = 1;
 
-/// Per-map flex-fuel channel enable flags (`6` bytes per map slot; `0` = disabled, non-zero = enabled).
+/// Per-map flex-fuel channel enable flags (`5` bytes per map slot; `0` = disabled, non-zero = enabled).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FlexMapEnables {
     pub put_sp: u8,
     pub ign: u8,
     pub lambda: u8,
-    pub torque: u8,
     pub mpi: u8,
     pub ign_temp_fac: u8,
 }
@@ -91,7 +88,6 @@ impl FlexMapEnables {
             put_sp: 0,
             ign: 0,
             lambda: 0,
-            torque: 0,
             mpi: 0,
             ign_temp_fac: 0,
         }
@@ -102,14 +98,13 @@ impl FlexMapEnables {
             put_sp: 1,
             ign: 1,
             lambda: 1,
-            torque: 1,
             mpi: 1,
             ign_temp_fac: 1,
         }
     }
 }
 
-/// Flash-resident (`CAL_CAVE`) flex-fuel calibration block (`1086` bytes, zero padding).
+/// Flash-resident (`CAL_CAVE`) flex-fuel calibration block (`794` B on S50, `826` B on A05, zero padding).
 ///
 /// All `u16` tables are grouped first for strict 2-byte alignment with zero hidden padding.
 #[repr(C)]
@@ -119,9 +114,7 @@ pub struct FlexFuelCal {
     pub put_sp_adder: [[u16; PUT_SP_X_LEN]; PUT_SP_Y_LEN],
     /// 2D lambda setpoint flex adder (`12 x 8` matching `ip_lamb_bas_hpdi/mpi`, signed offset `32768`).
     pub lambda_adder: [u16; FLEX_LAMBDA_LEN],
-    /// 2D max clutch torque flex adder (`20 x 7` matching `ip_tq_pow_max_mt`, unsigned positive adder).
-    pub torque_adder: [u16; FLEX_TORQUE_LEN],
-    /// 2D ignition timing flex adder (`16 x 16` on stock `N x MAF` axes, signed offset `95`, `0.375 deg/LSB`).
+    /// 2D ignition timing flex adder (`16 x 16` S50 / `18 x 16` A05 on stock `N x MAF` axes, signed offset `95`).
     pub ign_adder: [u8; FLEX_IGN_LEN],
     /// 2D MPI split factor flex adder (`8 x 10` matching `ip_fac_opp_mpi_2_pls_1`, signed offset `128`, 2x step).
     pub mpi_adder: [u8; FLEX_MPI_LEN],
@@ -132,6 +125,8 @@ pub struct FlexFuelCal {
     pub weights: [[u8; FLEX_WEIGHT_AXIS_LEN]; FLEX_NUM_WEIGHTS],
     /// Per-map flex-fuel enable matrix (`[map_slot]`).
     pub map_enables: [FlexMapEnables; NUM_MAPS],
+    /// Explicit trailing alignment byte so `FlexFuelCal` has even size with zero hidden padding.
+    pub _reserved: u8,
 }
 
 impl FlexFuelCal {
@@ -140,7 +135,6 @@ impl FlexFuelCal {
         Self {
             put_sp_adder: [[FLEX_U16_ZERO_OFFSET; PUT_SP_X_LEN]; PUT_SP_Y_LEN],
             lambda_adder: [FLEX_U16_ZERO_OFFSET; FLEX_LAMBDA_LEN],
-            torque_adder: [0; FLEX_TORQUE_LEN],
             ign_adder: [FLEX_IGN_ZERO_OFFSET; FLEX_IGN_LEN],
             mpi_adder: [FLEX_MPI_ZERO_OFFSET; FLEX_MPI_LEN],
             eth_axis: DEFAULT_ETH_AXIS,
@@ -148,11 +142,11 @@ impl FlexFuelCal {
                 DEFAULT_LINEAR_WEIGHT, // WEIGHT_PUT_SP
                 DEFAULT_LINEAR_WEIGHT, // WEIGHT_IGN
                 DEFAULT_LINEAR_WEIGHT, // WEIGHT_LAMBDA
-                DEFAULT_LINEAR_WEIGHT, // WEIGHT_TORQUE
                 DEFAULT_LINEAR_WEIGHT, // WEIGHT_MPI
                 DEFAULT_UNITY_WEIGHT,  // WEIGHT_IGN_TEMP_FAC (1.0x = stock)
             ],
             map_enables: [FlexMapEnables::disabled(); NUM_MAPS],
+            _reserved: 0,
         }
     }
 }
@@ -220,25 +214,28 @@ pub struct FlexFuelState {
     pub last_mpi_adder: u8,
     /// Latest applied `ip_iga_bas_temp_pos_fac` scaled output (diagnostic).
     pub last_ign_temp_fac: u8,
+    /// Explicit alignment padding byte.
+    pub _pad: u8,
     /// Latest applied `put_sp` flex delta (signed raw `12.060177 LSB/hPa`).
     pub last_put_sp_delta: i16,
     /// Latest applied lambda flex delta (signed raw).
     pub last_lambda_delta: i16,
-    /// Latest applied torque max flex delta (unsigned raw).
-    pub last_torque_delta: u16,
+    /// Reserved diagnostic halfword (keeps `FlexFuelState` 16 bytes / 4-byte aligned).
+    pub _reserved: u16,
 }
 
 impl FlexFuelState {
     pub const fn zeroed() -> Self {
         Self {
             ethanol_ratio: 0,
-            weights: [0, 0, 0, 0, 0, FLEX_WEIGHT_UNITY],
+            weights: [0, 0, 0, 0, FLEX_WEIGHT_UNITY],
             last_ign_adder: FLEX_IGN_ZERO_OFFSET,
             last_mpi_adder: FLEX_MPI_ZERO_OFFSET,
             last_ign_temp_fac: 0,
+            _pad: 0,
             last_put_sp_delta: 0,
             last_lambda_delta: 0,
-            last_torque_delta: 0,
+            _reserved: 0,
         }
     }
 }
@@ -327,7 +324,6 @@ pub(crate) unsafe fn reset_flex_state(state: *mut MultiMapState) {
         write_volatile(&raw mut (*state).flex.weights[WEIGHT_PUT_SP], 0);
         write_volatile(&raw mut (*state).flex.weights[WEIGHT_IGN], 0);
         write_volatile(&raw mut (*state).flex.weights[WEIGHT_LAMBDA], 0);
-        write_volatile(&raw mut (*state).flex.weights[WEIGHT_TORQUE], 0);
         write_volatile(&raw mut (*state).flex.weights[WEIGHT_MPI], 0);
         write_volatile(
             &raw mut (*state).flex.weights[WEIGHT_IGN_TEMP_FAC],
@@ -336,9 +332,10 @@ pub(crate) unsafe fn reset_flex_state(state: *mut MultiMapState) {
         write_volatile(&raw mut (*state).flex.last_ign_adder, FLEX_IGN_ZERO_OFFSET);
         write_volatile(&raw mut (*state).flex.last_mpi_adder, FLEX_MPI_ZERO_OFFSET);
         write_volatile(&raw mut (*state).flex.last_ign_temp_fac, 0);
+        write_volatile(&raw mut (*state).flex._pad, 0);
         write_volatile(&raw mut (*state).flex.last_put_sp_delta, 0);
         write_volatile(&raw mut (*state).flex.last_lambda_delta, 0);
-        write_volatile(&raw mut (*state).flex.last_torque_delta, 0);
+        write_volatile(&raw mut (*state).flex._reserved, 0);
     }
 }
 

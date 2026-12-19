@@ -471,14 +471,14 @@ mod tests {
         let code = parsed.code.expect("multimap.elf should have .text");
         let cal = parsed.cal.expect("multimap.elf should have .cal_cave");
         assert!(!code.bytes.is_empty());
-        assert_eq!(cal.bytes.len(), 2096);
+        assert_eq!(cal.bytes.len(), 1804);
         assert!(
             parsed
                 .exported_symbols
                 .iter()
                 .any(|s| s.name == "MULTIMAP_CAL"
                     && s.section == SectionId::CalCave
-                    && s.size == 2096)
+                    && s.size == 1804)
         );
         // Every 15-bit PC-relative branch relocation must resolve inside CodeCave (never ExternalFixed 0x0).
         for r in &parsed.relocs {

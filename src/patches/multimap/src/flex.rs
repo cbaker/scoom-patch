@@ -11,7 +11,7 @@
 use crate::cal::{
     FLEX_IGN_ZERO_OFFSET, FLEX_MPI_ZERO_OFFSET, FLEX_NUM_WEIGHTS, FLEX_U16_ZERO_OFFSET,
     MultiMapCal, MultiMapState, NUM_MAPS, WEIGHT_IGN, WEIGHT_IGN_TEMP_FAC, WEIGHT_LAMBDA,
-    WEIGHT_MPI, WEIGHT_PUT_SP, WEIGHT_TORQUE, ensure_state_initialized,
+    WEIGHT_MPI, WEIGHT_PUT_SP, ensure_state_initialized,
 };
 use core::ptr::{read_volatile, write_volatile};
 use simos18::cal::{
@@ -125,25 +125,6 @@ pub unsafe fn apply_flex_lambda(
     unsafe { write_volatile(&raw mut (*state).flex.last_lambda_delta, sat_i16(delta)) };
 
     sat_u16((stock_lambda as i32) + delta)
-}
-
-/// Apply the weighted unsigned flex-fuel max-torque adder to `stock_torque`.
-pub unsafe fn apply_flex_torque(
-    state: *mut MultiMapState,
-    stock_torque: u16,
-    raw_flex_torque_adder: u16,
-    flex_enabled: bool,
-) -> u16 {
-    let delta = if flex_enabled {
-        let weight = unsafe { read_volatile(&raw const (*state).flex.weights[WEIGHT_TORQUE]) };
-        scale_unsigned_q7(raw_flex_torque_adder as u32, weight) as i32
-    } else {
-        0
-    };
-
-    unsafe { write_volatile(&raw mut (*state).flex.last_torque_delta, sat_u16(delta)) };
-
-    sat_u16((stock_torque as i32) + delta)
 }
 
 /// Apply the weighted flex-fuel MPI split factor adder (`offset 128`, 2x step) to `stock_mpi`.
@@ -269,31 +250,6 @@ pub unsafe fn run_lambda_lookup<T: Map2dLookupAsw>(
     };
 
     unsafe { apply_flex_lambda(state, stock_lambda, raw_adder, flex_en) as u32 }
-}
-
-/// Target-generic max clutch torque 2D `u16` lookup hook (`0x801E89B2`) + flex-fuel adder.
-#[inline(always)]
-pub unsafe fn run_torque_lookup<T: Map2dLookupAsw>(
-    state: *mut MultiMapState,
-    cal: *const MultiMapCal,
-    stock_map_ptr: *const u16,
-    x_dist: *const u8,
-    y_dist: *const u8,
-) -> u32 {
-    let stock_tq = unsafe { T::srv_map_2d_lookup_u16(stock_map_ptr, x_dist, y_dist) };
-    let (active_map, _) = unsafe { ensure_state_initialized(state, cal) };
-    let map_idx = (active_map as usize).min(NUM_MAPS - 1);
-    let flex_en = unsafe {
-        read_volatile(&raw const (*(&raw const (*cal).flex.map_enables[0]).add(map_idx)).torque)
-    } != 0;
-
-    let raw_adder = if flex_en {
-        unsafe { T::srv_map_2d_lookup_u16(&raw const (*cal).flex.torque_adder[0], x_dist, y_dist) }
-    } else {
-        0
-    };
-
-    unsafe { apply_flex_torque(state, stock_tq, raw_adder, flex_en) as u32 }
 }
 
 /// Target-generic MPI split factor 2D `u8` lookup hook (`0x800960D0`, `0x80096114`) + flex-fuel adder.
