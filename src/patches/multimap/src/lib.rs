@@ -1,19 +1,20 @@
 //! Multi-Map (`multimap`) switching and Flex-Fuel tuning patch for Continental Simos 18 / 18.10.
 //!
 //! ## Modules
-//! - [`cal`] — `CAL_CAVE` calibration tables (`MultiMapCal`, `FlexFuelCal`) & `PATCH_RAM` state (`MultiMapState`).
+//! - [`cal`] — `CAL_CAVE` calibration tables (`MultiMapCal`, `FlexFuelCal`, `RalCal`) & `PATCH_RAM` state.
 //! - [`nvm`] — Stock 104-byte NVM block persistence (`+40` spare halfword, tagged `0xA500`).
 //! - [`switch`] — 10 ms cruise-stalk map-switching state machine and tachometer display override.
-//! - [`flex`] — Ethanol-content (`fac_afu_ratio`) Q7 weight curves and 6 core flex-fuel tuning channels:
-//!   - `put_sp` (`N x gear` per-map boost setpoint + flex adder)
+//! - [`antilag`] — Quiet non-SCC rolling antilag (dual-loop `tqi_sp_slow` throttle + crank-sync `iga_av` retard + `put_sp` spool).
+//! - [`flex`] — Ethanol-content (`fac_afu_ratio`) Q7 weight curves and core flex-fuel tuning channels:
+//!   - `put_sp` (`N x gear` per-map boost setpoint + flex adder + RAL boost override)
 //!   - `ign` (`ip_iga_bas` / `ip_iga_bas_cmb_mod_cor` ignition timing flex adder)
-//!   - `lambda` (`ip_lamb_bas_hpdi` / `ip_lamb_bas_mpi` lambda setpoint flex adder)
-//!   - `torque_max` (`ip_tq_pow_max_mt` max clutch torque flex adder)
+//!   - `lambda` (`ip_lamb_bas_hpdi` / `ip_lamb_bas_mpi` lambda setpoint flex adder + RAL ceiling)
 //!   - `mpi` (`ip_fac_opp_mpi_2_pls_1(_max)` MPI split factor flex adder)
 //!   - `ign_temp_pos_fac` (`ip_iga_bas_temp_pos_fac` IAT ignition pull flex multiplier)
 
 #![cfg_attr(target_os = "none", no_std)]
 
+pub mod antilag;
 pub mod cal;
 pub mod flex;
 pub mod nvm;
@@ -21,6 +22,17 @@ pub mod switch;
 
 #[cfg(test)]
 mod tests;
+
+pub use antilag::{
+    DEFAULT_RAL_BOOST_RPM_AXIS, DEFAULT_RAL_BOOST_TARGET_VS_RPM, DEFAULT_RAL_IGN_BASE_VS_EGT,
+    DEFAULT_RAL_IGN_EGT_AXIS, RAL_BOOST_AXIS_LEN, RAL_EXIT_BRAKE, RAL_EXIT_CLUTCH, RAL_EXIT_EGT,
+    RAL_EXIT_GEAR_OR_MENU, RAL_EXIT_NONE_OR_BUTTON, RAL_EXIT_OVERSPEED, RAL_EXIT_PEDAL_LIFT,
+    RAL_EXIT_SPEED, RAL_EXIT_TIMEOUT, RAL_IGN_EGT_AXIS_LEN, RAL_MIL_BLINK_HALF_PERIOD_TICKS,
+    RAL_PHASE_ACTIVE, RAL_PHASE_COOLDOWN, RAL_PHASE_IDLE, RAL_PHASE_RAMP_OUT,
+    RAL_TRIGGER_CRUISE_RESUME, RAL_TRIGGER_CRUISE_SET, RalCal, RalInputs, RalState,
+    apply_ral_lambda, apply_ral_put_sp, blend_ign_retard_q8, blend_u16_q8, compute_ral_ign_target,
+    run_ral_iga, run_ral_mil, run_ral_mis_inh, run_ral_thr_post, run_ral_tqsp, step_ral_state,
+};
 
 pub use cal::{
     DEFAULT_ETH_AXIS, DEFAULT_LINEAR_WEIGHT, DEFAULT_TACH_STEP_RAW, DEFAULT_UNITY_WEIGHT,
@@ -175,4 +187,29 @@ pub unsafe extern "C" fn scoom_mm_ign_temp_fac_lookup(
             y_u16_zext,
         )
     }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn scoom_mm_ral_tqsp() {
+    unsafe { run_ral_tqsp::<ActiveTarget>(MULTIMAP_STATE.get(), &raw const MULTIMAP_CAL) };
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn scoom_mm_ral_thr_post() {
+    unsafe { run_ral_thr_post::<ActiveTarget>(MULTIMAP_STATE.get(), &raw const MULTIMAP_CAL) };
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn scoom_mm_ral_iga() {
+    unsafe { run_ral_iga::<ActiveTarget>(MULTIMAP_STATE.get(), &raw const MULTIMAP_CAL) };
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn scoom_mm_ral_mis_inh() {
+    unsafe { run_ral_mis_inh::<ActiveTarget>(MULTIMAP_STATE.get(), &raw const MULTIMAP_CAL) };
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn scoom_mm_ral_mil() {
+    unsafe { run_ral_mil::<ActiveTarget>(MULTIMAP_STATE.get(), &raw const MULTIMAP_CAL) };
 }

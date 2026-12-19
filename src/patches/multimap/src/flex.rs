@@ -8,6 +8,7 @@
 //! - Signed adder tables use offset-binary encoding (`0x8000` for `u16`, `95` for ignition `u8`,
 //!   `128` for MPI `u8`), scaled by `(signed_adder * weight) / 128` (truncated toward zero).
 
+use crate::antilag::{apply_ral_lambda, apply_ral_put_sp};
 use crate::cal::{
     FLEX_IGN_ZERO_OFFSET, FLEX_MPI_ZERO_OFFSET, FLEX_NUM_WEIGHTS, FLEX_U16_ZERO_OFFSET,
     MultiMapCal, MultiMapState, NUM_MAPS, WEIGHT_IGN, WEIGHT_IGN_TEMP_FAC, WEIGHT_LAMBDA,
@@ -83,7 +84,8 @@ pub unsafe fn evaluate_map_put_sp(
         );
     }
 
-    stock_put_sp.min(effective_map_put_sp)
+    let normal_put_sp = stock_put_sp.min(effective_map_put_sp);
+    unsafe { apply_ral_put_sp(state, cal, normal_put_sp, effective_map_put_sp, rpm_n) }
 }
 
 /// Apply the weighted flex-fuel ignition adder (`offset 95`, `0.375 deg/LSB`) to `stock_ign`.
@@ -249,7 +251,8 @@ pub unsafe fn run_lambda_lookup<T: Map2dLookupAsw>(
         FLEX_U16_ZERO_OFFSET
     };
 
-    unsafe { apply_flex_lambda(state, stock_lambda, raw_adder, flex_en) as u32 }
+    let normal_lambda = unsafe { apply_flex_lambda(state, stock_lambda, raw_adder, flex_en) };
+    unsafe { apply_ral_lambda(state, cal, normal_lambda) as u32 }
 }
 
 /// Target-generic MPI split factor 2D `u8` lookup hook (`0x800960D0`, `0x80096114`) + flex-fuel adder.

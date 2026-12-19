@@ -1,5 +1,6 @@
 //! NVM persistence hooks for saving and restoring `active_map` across ignition cycles.
 
+use crate::antilag::reset_ral_state;
 use crate::cal::{
     MultiMapCal, MultiMapState, NVM_SLOT_U16_INDEX, NVM_TAG_MASK, NVM_TAG_VALUE, STATE_MAGIC,
     ensure_state_initialized, read_default_map, read_effective_map_count, reset_flex_state,
@@ -38,6 +39,7 @@ pub unsafe fn nvm_load_state(
         write_volatile(&raw mut (*state).menu_ticks, 0);
         write_volatile(&raw mut (*state).last_map_put_sp, 0);
         reset_flex_state(state);
+        reset_ral_state(state);
         write_volatile(&raw mut (*state).magic, STATE_MAGIC);
     }
 }

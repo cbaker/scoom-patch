@@ -2,7 +2,7 @@ use crate::*;
 use core::mem::{offset_of, size_of};
 use simos18::signals::{
     AxisLookupAsw, EngineSignals, FlexFuelAsw, FlexFuelSignals, Map2dLookupAsw, MultiMapAsw,
-    MultiMapSignals, RoRamVar, RwRamVar,
+    MultiMapSignals, RoRamVar, RollingAntilagAsw, RollingAntilagSignals, RwRamVar,
 };
 use simos18::targets::{A05, S50};
 use std::cell::Cell;
@@ -28,6 +28,30 @@ thread_local! {
     static MOCK_NVM_LOAD_CALLS: Cell<u32> = const { Cell::new(0) };
     static MOCK_NVM_STORE_CALLS: Cell<u32> = const { Cell::new(0) };
     static MOCK_NVM_RESET_CALLS: Cell<u32> = const { Cell::new(0) };
+
+    // Rolling Antilag mocks
+    static MOCK_SPEED_KPH: Cell<u8> = const { Cell::new(80) };
+    static MOCK_PEDAL_PV_AV_H: Cell<u16> = const { Cell::new(1024) };
+    static MOCK_OIL_TEMP: Cell<u8> = const { Cell::new(130) };       // 90 degC
+    static MOCK_COOLANT_TEMP: Cell<u8> = const { Cell::new(184) };   // 90 degC
+    static MOCK_EGT_TUR_UP: Cell<u16> = const { Cell::new(31_141) }; // 700 degC
+    static MOCK_BRAKE: Cell<bool> = const { Cell::new(false) };
+    static MOCK_CLUTCH: Cell<bool> = const { Cell::new(false) };
+    static MOCK_IS_MT: Cell<bool> = const { Cell::new(false) };
+    static MOCK_TQI_BAS: Cell<i16> = const { Cell::new(7040) };      // 220 Nm
+    static MOCK_STOCK_TQI_SLOW: Cell<i16> = const { Cell::new(30_400) }; // 950 Nm mooned
+    static MOCK_TQI_SP_SLOW: Cell<i16> = const { Cell::new(30_400) };
+    static MOCK_WOT_GATE_ENA: Cell<u8> = const { Cell::new(1) };
+    static MOCK_STOCK_IGA_AV: Cell<[u8; 4]> = const { Cell::new([127, 127, 127, 127]) }; // +12 degBTDC
+    static MOCK_IGA_AV: Cell<[u8; 4]> = const { Cell::new([127, 127, 127, 127]) };
+    static MOCK_MIS_INH: Cell<u8> = const { Cell::new(0) };
+    static MOCK_STOCK_MIL: Cell<u8> = const { Cell::new(0) };
+    static MOCK_MIL_LAMP: Cell<u8> = const { Cell::new(0) };
+    static MOCK_TQSP_CALLS: Cell<u32> = const { Cell::new(0) };
+    static MOCK_THR_POST_CALLS: Cell<u32> = const { Cell::new(0) };
+    static MOCK_IGA_CALLS: Cell<u32> = const { Cell::new(0) };
+    static MOCK_MIS_CALLS: Cell<u32> = const { Cell::new(0) };
+    static MOCK_MIL_CALLS: Cell<u32> = const { Cell::new(0) };
 }
 
 struct MockEcu;
@@ -177,6 +201,108 @@ impl MultiMapAsw for MockEcu {
     }
 }
 
+impl RollingAntilagSignals for MockEcu {
+    const VEHICLE_SPEED_VS: RoRamVar<u8> = RoRamVar::new(0);
+    const PEDAL_PV_AV_H: RoRamVar<u16> = RoRamVar::new(0);
+    const OIL_TEMP_TOIL: RoRamVar<u8> = RoRamVar::new(0);
+    const COOLANT_TEMP_TCO: RoRamVar<u8> = RoRamVar::new(0);
+    const EGT_TUR_UP: RoRamVar<u16> = RoRamVar::new(0);
+    const BRAKE_SWITCH: RoRamVar<u8> = RoRamVar::new(0);
+    const CLUTCH_SWITCH: RoRamVar<u8> = RoRamVar::new(0);
+    const IS_MANUAL_TRANS: RoRamVar<u8> = RoRamVar::new(0);
+    const TQI_BAS: RoRamVar<i16> = RoRamVar::new(0);
+    const TQI_SP_SLOW: RwRamVar<i16> = RwRamVar::new(0);
+    const WOT_THR_GATE_ENA: RwRamVar<u8> = RwRamVar::new(0);
+    const IGA_AV_BASE_ADDR: usize = 0;
+    const MISFIRE_INHIBIT: RwRamVar<u8> = RwRamVar::new(0);
+    const MIL_LAMP: RwRamVar<u8> = RwRamVar::new(0);
+
+    unsafe fn read_vehicle_speed_vs() -> u8 {
+        MOCK_SPEED_KPH.with(Cell::get)
+    }
+    unsafe fn read_pedal_pv_av_h() -> u16 {
+        MOCK_PEDAL_PV_AV_H.with(Cell::get)
+    }
+    unsafe fn read_oil_temp_toil() -> u8 {
+        MOCK_OIL_TEMP.with(Cell::get)
+    }
+    unsafe fn read_coolant_temp_tco() -> u8 {
+        MOCK_COOLANT_TEMP.with(Cell::get)
+    }
+    unsafe fn read_egt_tur_up() -> u16 {
+        MOCK_EGT_TUR_UP.with(Cell::get)
+    }
+    unsafe fn read_brake_switch() -> bool {
+        MOCK_BRAKE.with(Cell::get)
+    }
+    unsafe fn read_clutch_switch() -> bool {
+        MOCK_CLUTCH.with(Cell::get)
+    }
+    unsafe fn read_is_manual_trans() -> bool {
+        MOCK_IS_MT.with(Cell::get)
+    }
+    unsafe fn read_tqi_bas() -> i16 {
+        MOCK_TQI_BAS.with(Cell::get)
+    }
+    unsafe fn read_tqi_sp_slow() -> i16 {
+        MOCK_TQI_SP_SLOW.with(Cell::get)
+    }
+    unsafe fn write_tqi_sp_slow(raw_tqi: i16) {
+        MOCK_TQI_SP_SLOW.with(|c| c.set(raw_tqi));
+    }
+    unsafe fn write_wot_thr_gate_ena(val: u8) {
+        MOCK_WOT_GATE_ENA.with(|c| c.set(val));
+    }
+    unsafe fn read_iga_av(cyl: usize) -> u8 {
+        MOCK_IGA_AV.with(|c| c.get()[cyl])
+    }
+    unsafe fn write_iga_av(cyl: usize, raw_iga: u8) {
+        MOCK_IGA_AV.with(|c| {
+            let mut arr = c.get();
+            arr[cyl] = raw_iga;
+            c.set(arr);
+        });
+    }
+    unsafe fn write_misfire_inhibit(val: u8) {
+        MOCK_MIS_INH.with(|c| c.set(val));
+    }
+    unsafe fn read_mil_lamp() -> u8 {
+        MOCK_MIL_LAMP.with(Cell::get)
+    }
+    unsafe fn write_mil_lamp(val: u8) {
+        MOCK_MIL_LAMP.with(|c| c.set(val));
+    }
+}
+
+impl RollingAntilagAsw for MockEcu {
+    const STOCK_TQSP_COORD_ADDR: usize = 0;
+    const STOCK_THR_POST_ADDR: usize = 0;
+    const STOCK_IGSP_FINAL_IGA_ADDR: usize = 0;
+    const STOCK_MIS_INHIBIT_ADDR: usize = 0;
+    const STOCK_MIL_TASK_ADDR: usize = 0;
+
+    unsafe fn call_stock_tqsp_coord() {
+        MOCK_TQSP_CALLS.with(|c| c.set(c.get() + 1));
+        MOCK_TQI_SP_SLOW.with(|c| c.set(MOCK_STOCK_TQI_SLOW.with(Cell::get)));
+    }
+    unsafe fn call_stock_thr_post() {
+        MOCK_THR_POST_CALLS.with(|c| c.set(c.get() + 1));
+        MOCK_WOT_GATE_ENA.with(|c| c.set(1));
+    }
+    unsafe fn call_stock_igsp_final_iga() {
+        MOCK_IGA_CALLS.with(|c| c.set(c.get() + 1));
+        MOCK_IGA_AV.with(|c| c.set(MOCK_STOCK_IGA_AV.with(Cell::get)));
+    }
+    unsafe fn call_stock_mis_inhibit() {
+        MOCK_MIS_CALLS.with(|c| c.set(c.get() + 1));
+        MOCK_MIS_INH.with(|c| c.set(0));
+    }
+    unsafe fn call_stock_mil_task() {
+        MOCK_MIL_CALLS.with(|c| c.set(c.get() + 1));
+        MOCK_MIL_LAMP.with(|c| c.set(MOCK_STOCK_MIL.with(Cell::get)));
+    }
+}
+
 fn reset_mocks() {
     MOCK_RPM.with(|c| c.set(2200));
     MOCK_MAF.with(|c| c.set(1200));
@@ -198,13 +324,62 @@ fn reset_mocks() {
     MOCK_NVM_LOAD_CALLS.with(|c| c.set(0));
     MOCK_NVM_STORE_CALLS.with(|c| c.set(0));
     MOCK_NVM_RESET_CALLS.with(|c| c.set(0));
+
+    MOCK_SPEED_KPH.with(|c| c.set(80));
+    MOCK_PEDAL_PV_AV_H.with(|c| c.set(1024));
+    MOCK_OIL_TEMP.with(|c| c.set(130));
+    MOCK_COOLANT_TEMP.with(|c| c.set(184));
+    MOCK_EGT_TUR_UP.with(|c| c.set(31_141));
+    MOCK_BRAKE.with(|c| c.set(false));
+    MOCK_CLUTCH.with(|c| c.set(false));
+    MOCK_IS_MT.with(|c| c.set(false));
+    MOCK_TQI_BAS.with(|c| c.set(7040));
+    MOCK_STOCK_TQI_SLOW.with(|c| c.set(30_400));
+    MOCK_TQI_SP_SLOW.with(|c| c.set(30_400));
+    MOCK_WOT_GATE_ENA.with(|c| c.set(1));
+    MOCK_STOCK_IGA_AV.with(|c| c.set([127, 127, 127, 127]));
+    MOCK_IGA_AV.with(|c| c.set([127, 127, 127, 127]));
+    MOCK_MIS_INH.with(|c| c.set(0));
+    MOCK_STOCK_MIL.with(|c| c.set(0));
+    MOCK_MIL_LAMP.with(|c| c.set(0));
+    MOCK_TQSP_CALLS.with(|c| c.set(0));
+    MOCK_THR_POST_CALLS.with(|c| c.set(0));
+    MOCK_IGA_CALLS.with(|c| c.set(0));
+    MOCK_MIS_CALLS.with(|c| c.set(0));
+    MOCK_MIL_CALLS.with(|c| c.set(0));
 }
 
 #[test]
 fn binary_layout_of_cal_and_state_is_packed_and_xdf_stable() {
+    #[cfg(feature = "target-a05")]
+    let (
+        exp_flex_size,
+        exp_cal_size,
+        exp_ral_off,
+        exp_flex_mpi_off,
+        exp_flex_eth_off,
+        exp_flex_w_off,
+        exp_flex_en_off,
+    ) = (
+        826usize, 1928usize, 0x72Cusize, 0x2A0usize, 0x2F0usize, 0x2F8usize, 0x320usize,
+    );
+    #[cfg(not(feature = "target-a05"))]
+    let (
+        exp_flex_size,
+        exp_cal_size,
+        exp_ral_off,
+        exp_flex_mpi_off,
+        exp_flex_eth_off,
+        exp_flex_w_off,
+        exp_flex_en_off,
+    ) = (
+        794usize, 1896usize, 0x70Cusize, 0x280usize, 0x2D0usize, 0x2D8usize, 0x300usize,
+    );
+
     assert_eq!(size_of::<FlexMapEnables>(), 5);
-    assert_eq!(size_of::<FlexFuelCal>(), 794);
-    assert_eq!(size_of::<MultiMapCal>(), 1804);
+    assert_eq!(size_of::<FlexFuelCal>(), exp_flex_size);
+    assert_eq!(size_of::<RalCal>(), 92);
+    assert_eq!(size_of::<MultiMapCal>(), exp_cal_size);
 
     assert_eq!(offset_of!(MultiMapCal, map_count), 0x00);
     assert_eq!(offset_of!(MultiMapCal, default_map), 0x01);
@@ -217,23 +392,63 @@ fn binary_layout_of_cal_and_state_is_packed_and_xdf_stable() {
     assert_eq!(offset_of!(MultiMapCal, put_sp_y_gear), 0x22);
     assert_eq!(offset_of!(MultiMapCal, put_sp_maps), 0x32);
     assert_eq!(offset_of!(MultiMapCal, flex), 0x3F2);
+    assert_eq!(offset_of!(MultiMapCal, ral), exp_ral_off);
 
     assert_eq!(offset_of!(FlexFuelCal, put_sp_adder), 0x000);
     assert_eq!(offset_of!(FlexFuelCal, lambda_adder), 0x0C0);
     assert_eq!(offset_of!(FlexFuelCal, ign_adder), 0x180);
-    assert_eq!(offset_of!(FlexFuelCal, mpi_adder), 0x280);
-    assert_eq!(offset_of!(FlexFuelCal, eth_axis), 0x2D0);
-    assert_eq!(offset_of!(FlexFuelCal, weights), 0x2D8);
-    assert_eq!(offset_of!(FlexFuelCal, map_enables), 0x300);
+    assert_eq!(offset_of!(FlexFuelCal, mpi_adder), exp_flex_mpi_off);
+    assert_eq!(offset_of!(FlexFuelCal, eth_axis), exp_flex_eth_off);
+    assert_eq!(offset_of!(FlexFuelCal, weights), exp_flex_w_off);
+    assert_eq!(offset_of!(FlexFuelCal, map_enables), exp_flex_en_off);
+
+    // Verify RalCal zero-padding layout matches patch.s50.json (+0x70C) / patch.a05.json (+0x72C).
+    assert_eq!(offset_of!(RalCal, boost_rpm_axis), 0x00);
+    assert_eq!(offset_of!(RalCal, boost_target_vs_rpm), 0x0C);
+    assert_eq!(offset_of!(RalCal, ign_egt_axis), 0x18);
+    assert_eq!(offset_of!(RalCal, min_pedal_enter), 0x20);
+    assert_eq!(offset_of!(RalCal, min_pedal_hold), 0x22);
+    assert_eq!(offset_of!(RalCal, min_rpm), 0x24);
+    assert_eq!(offset_of!(RalCal, max_rpm), 0x26);
+    assert_eq!(offset_of!(RalCal, overspeed_abort_rpm), 0x28);
+    assert_eq!(offset_of!(RalCal, max_egt_abort), 0x2A);
+    assert_eq!(offset_of!(RalCal, max_duration_ticks), 0x2C);
+    assert_eq!(offset_of!(RalCal, cooldown_ticks), 0x2E);
+    assert_eq!(offset_of!(RalCal, init_tqi_slow), 0x30);
+    assert_eq!(offset_of!(RalCal, min_tqi_slow), 0x32);
+    assert_eq!(offset_of!(RalCal, max_tqi_slow), 0x34);
+    assert_eq!(offset_of!(RalCal, tqi_kp), 0x36);
+    assert_eq!(offset_of!(RalCal, tqi_ki), 0x38);
+    assert_eq!(offset_of!(RalCal, rpm_deadband), 0x3A);
+    assert_eq!(offset_of!(RalCal, tqi_slew_down), 0x3C);
+    assert_eq!(offset_of!(RalCal, tqi_slew_up), 0x3E);
+    assert_eq!(offset_of!(RalCal, tqi_release_slew), 0x40);
+    assert_eq!(offset_of!(RalCal, lambda_ceiling), 0x42);
+    assert_eq!(offset_of!(RalCal, map_enables), 0x44);
+    assert_eq!(offset_of!(RalCal, trigger_mode), 0x49);
+    assert_eq!(offset_of!(RalCal, mil_blink_enable), 0x4A);
+    assert_eq!(offset_of!(RalCal, min_speed_kph), 0x4B);
+    assert_eq!(offset_of!(RalCal, max_speed_kph), 0x4C);
+    assert_eq!(offset_of!(RalCal, min_oil_temp), 0x4D);
+    assert_eq!(offset_of!(RalCal, min_coolant_temp), 0x4E);
+    assert_eq!(offset_of!(RalCal, ign_base_vs_egt), 0x4F);
+    assert_eq!(offset_of!(RalCal, ign_min_floor), 0x53);
+    assert_eq!(offset_of!(RalCal, ign_kp), 0x54);
+    assert_eq!(offset_of!(RalCal, ign_max_trim), 0x55);
+    assert_eq!(offset_of!(RalCal, ramp_in_ticks), 0x56);
+    assert_eq!(offset_of!(RalCal, ramp_out_ticks), 0x57);
+    assert_eq!(offset_of!(RalCal, mis_tail_ticks), 0x58);
 
     assert_eq!(size_of::<FlexFuelState>(), 16);
-    assert_eq!(size_of::<MultiMapState>(), 32);
+    assert_eq!(size_of::<RalState>(), 28);
+    assert_eq!(size_of::<MultiMapState>(), 60);
     assert_eq!(offset_of!(MultiMapState, magic), 0x00);
     assert_eq!(offset_of!(MultiMapState, active_map), 0x04);
     assert_eq!(offset_of!(MultiMapState, pending_map), 0x05);
     assert_eq!(offset_of!(MultiMapState, menu_ticks), 0x0C);
     assert_eq!(offset_of!(MultiMapState, last_map_put_sp), 0x0E);
     assert_eq!(offset_of!(MultiMapState, flex), 0x10);
+    assert_eq!(offset_of!(MultiMapState, ral), 0x20);
 }
 
 #[test]
@@ -246,11 +461,113 @@ fn target_ram_descriptors_match_s50_and_a05_oem_a2ls() {
     assert_eq!(<S50 as FlexFuelSignals>::ETHANOL_RATIO.addr(), 0xD000_C1C5);
     assert_eq!(<S50 as FlexFuelSignals>::IGN_LOAD_MAF.addr(), 0xD001_3E5A);
 
+    assert_eq!(
+        <S50 as RollingAntilagSignals>::VEHICLE_SPEED_VS.addr(),
+        0xD000_F3C8
+    );
+    assert_eq!(
+        <S50 as RollingAntilagSignals>::PEDAL_PV_AV_H.addr(),
+        0xD001_2028
+    );
+    assert_eq!(
+        <S50 as RollingAntilagSignals>::OIL_TEMP_TOIL.addr(),
+        0xD000_C5AE
+    );
+    assert_eq!(
+        <S50 as RollingAntilagSignals>::COOLANT_TEMP_TCO.addr(),
+        0xD000_C6F5
+    );
+    assert_eq!(
+        <S50 as RollingAntilagSignals>::EGT_TUR_UP.addr(),
+        0xD001_1F10
+    );
+    assert_eq!(
+        <S50 as RollingAntilagSignals>::BRAKE_SWITCH.addr(),
+        0xD000_0C02
+    );
+    assert_eq!(
+        <S50 as RollingAntilagSignals>::CLUTCH_SWITCH.addr(),
+        0xD000_16D4
+    );
+    assert_eq!(
+        <S50 as RollingAntilagSignals>::IS_MANUAL_TRANS.addr(),
+        0xB001_FF04
+    );
+    assert_eq!(<S50 as RollingAntilagSignals>::TQI_BAS.addr(), 0xD001_5370);
+    assert_eq!(
+        <S50 as RollingAntilagSignals>::TQI_SP_SLOW.addr(),
+        0xD001_548E
+    );
+    assert_eq!(
+        <S50 as RollingAntilagSignals>::WOT_THR_GATE_ENA.addr(),
+        0xD000_1361
+    );
+    assert_eq!(
+        <S50 as RollingAntilagSignals>::IGA_AV_BASE_ADDR,
+        0xD000_E598
+    );
+    assert_eq!(
+        <S50 as RollingAntilagSignals>::MISFIRE_INHIBIT.addr(),
+        0xD000_14B3
+    );
+    assert_eq!(<S50 as RollingAntilagSignals>::MIL_LAMP.addr(), 0xD000_1040);
+
     assert_eq!(<A05 as MultiMapSignals>::ACTUAL_GEAR.addr(), 0xD001_62F7);
     assert_eq!(<A05 as MultiMapSignals>::CRUISE_OFF.addr(), 0xD001_5DA0);
     assert_eq!(<A05 as MultiMapSignals>::CRUISE_UP.addr(), 0xD001_5DA3);
     assert_eq!(<A05 as MultiMapSignals>::CRUISE_DOWN.addr(), 0xD001_5D9E);
     assert_eq!(<A05 as MultiMapSignals>::TACH_DISPLAY_N.addr(), 0xD001_A0C8);
+
+    assert_eq!(
+        <A05 as RollingAntilagSignals>::VEHICLE_SPEED_VS.addr(),
+        0xD001_632B
+    );
+    assert_eq!(
+        <A05 as RollingAntilagSignals>::PEDAL_PV_AV_H.addr(),
+        0xB000_984C
+    );
+    assert_eq!(
+        <A05 as RollingAntilagSignals>::OIL_TEMP_TOIL.addr(),
+        0xD001_2AAA
+    );
+    assert_eq!(
+        <A05 as RollingAntilagSignals>::COOLANT_TEMP_TCO.addr(),
+        0xD001_2C00
+    );
+    assert_eq!(
+        <A05 as RollingAntilagSignals>::EGT_TUR_UP.addr(),
+        0xB000_969A
+    );
+    assert_eq!(
+        <A05 as RollingAntilagSignals>::BRAKE_SWITCH.addr(),
+        0xD000_065A
+    );
+    assert_eq!(
+        <A05 as RollingAntilagSignals>::CLUTCH_SWITCH.addr(),
+        0xD000_124F
+    );
+    assert_eq!(
+        <A05 as RollingAntilagSignals>::IS_MANUAL_TRANS.addr(),
+        0xB000_1B68
+    );
+    assert_eq!(<A05 as RollingAntilagSignals>::TQI_BAS.addr(), 0xB000_D188);
+    assert_eq!(
+        <A05 as RollingAntilagSignals>::TQI_SP_SLOW.addr(),
+        0xB000_D2AC
+    );
+    assert_eq!(
+        <A05 as RollingAntilagSignals>::WOT_THR_GATE_ENA.addr(),
+        0xD000_0E5C
+    );
+    assert_eq!(
+        <A05 as RollingAntilagSignals>::IGA_AV_BASE_ADDR,
+        0xD001_5234
+    );
+    assert_eq!(
+        <A05 as RollingAntilagSignals>::MISFIRE_INHIBIT.addr(),
+        0xD000_0FF9
+    );
+    assert_eq!(<A05 as RollingAntilagSignals>::MIL_LAMP.addr(), 0xD000_0ACE);
 }
 
 #[test]
@@ -281,6 +598,27 @@ fn cold_boot_garbage_ram_self_heals_and_nvm_persists_across_ignition_cycles() {
             last_lambda_delta: 888,
             _reserved: 777,
         },
+        ral: RalState {
+            tqi_i_acc: 123_456,
+            n_filt: 4444,
+            target_rpm: 3333,
+            active_ticks: 99,
+            cooldown_ticks: 88,
+            tqi_slow_cap: 7777,
+            last_stock_tqi_slow: 6666,
+            phase: RAL_PHASE_ACTIVE,
+            ramp_weight: 200,
+            thr_cap_active: 1,
+            mis_tail_ticks: 55,
+            base_ign_raw: 40,
+            button_lockout: 1,
+            n_filt_init: 1,
+            mil_blink_div: 7,
+            mil_blink_active: 1,
+            mil_blink_phase: 1,
+            last_ign_applied: 30,
+            abort_reason: 9,
+        },
     };
 
     let mut nvm_block = [0u16; 52];
@@ -289,6 +627,10 @@ fn cold_boot_garbage_ram_self_heals_and_nvm_persists_across_ignition_cycles() {
     assert_eq!(state.active_map, 1);
     assert_eq!(state.menu_ticks, 0);
     assert_eq!(state.flex.weights[WEIGHT_IGN_TEMP_FAC], FLEX_WEIGHT_UNITY);
+    assert_eq!(state.ral.phase, RAL_PHASE_IDLE);
+    assert_eq!(state.ral.ramp_weight, 0);
+    assert_eq!(state.ral.thr_cap_active, 0);
+    assert_eq!(state.ral.mil_blink_active, 0);
     assert_eq!(MOCK_NVM_LOAD_CALLS.with(Cell::get), 1);
 
     for (i, slot) in nvm_block[..20].iter_mut().enumerate() {
@@ -766,4 +1108,419 @@ fn resume_trigger_and_degenerate_cal_bounds_never_panic_or_overflow() {
     assert_eq!(state.pending_map, 1);
     unsafe { run_tach_display::<MockEcu>(&raw mut state, &raw const cal) };
     assert_eq!(MOCK_TACH_OUT.with(Cell::get), u16::MAX);
+}
+
+// ============================================================================
+// Quiet Non-SCC Rolling Antilag (RAL) Tests
+// ============================================================================
+
+fn ral_ready_inputs() -> RalInputs {
+    RalInputs {
+        cruise_set: true,
+        cruise_resu: false,
+        menu_active: false,
+        rpm_n: 3500,
+        speed_kph: 80,
+        gear: 3,
+        pedal_pv_av_h: 922, // 90%
+        oil_temp: 130,      // 90 degC
+        coolant_temp: 184,  // 90 degC
+        egt_tur_up: 31_141, // 700 degC
+        brake_pressed: false,
+        clutch_pressed: false,
+        is_manual_trans: false,
+        tqi_bas: 7040, // 220 Nm
+    }
+}
+
+#[test]
+fn ral_disabled_by_default_and_respects_per_map_enable_and_safety_interlocks() {
+    reset_mocks();
+    let mut cal = MultiMapCal::default_cal();
+    let mut state = MultiMapState::zeroed();
+
+    // Default cal has all map_enables = 0 -> must never activate.
+    let (sup, gate) = unsafe { step_ral_state(&raw mut state, &raw const cal, ral_ready_inputs()) };
+    assert!(!sup && !gate);
+    assert_eq!(state.ral.phase, RAL_PHASE_IDLE);
+
+    // Enable RAL on Map 2 (index 1) only; active map is Map 1 (index 0) -> still blocked.
+    cal.ral.map_enables[1] = 1;
+    let (sup, _) = unsafe { step_ral_state(&raw mut state, &raw const cal, ral_ready_inputs()) };
+    assert!(!sup);
+    assert_eq!(state.ral.phase, RAL_PHASE_IDLE);
+
+    // Switch to Map 2 (index 1) -> test every single safety interlock blocks activation!
+    state.active_map = 1;
+    type RalBlocker = (&'static str, fn(&mut RalInputs));
+    let blockers: [RalBlocker; 11] = [
+        ("menu open", |i| i.menu_active = true),
+        ("brake pressed", |i| i.brake_pressed = true),
+        ("MT clutch pressed", |i| {
+            i.is_manual_trans = true;
+            i.clutch_pressed = true;
+        }),
+        ("neutral gear 0", |i| i.gear = 0),
+        ("pedal below enter", |i| i.pedal_pv_av_h = 700),
+        ("speed too low", |i| i.speed_kph = 15),
+        ("speed too high", |i| i.speed_kph = 200),
+        ("RPM too low", |i| i.rpm_n = 2500),
+        ("RPM too high", |i| i.rpm_n = 5500),
+        ("oil cold", |i| i.oil_temp = 90),
+        ("coolant cold", |i| i.coolant_temp = 150),
+    ];
+    for (label, mutate) in blockers {
+        let mut inp = ral_ready_inputs();
+        mutate(&mut inp);
+        state.ral.button_lockout = 0;
+        let (sup, gate) = unsafe { step_ral_state(&raw mut state, &raw const cal, inp) };
+        assert!(
+            !sup && !gate && state.ral.phase == RAL_PHASE_IDLE,
+            "interlock '{label}' failed to block RAL entry"
+        );
+    }
+
+    // EGT already at/above abort limit blocks entry too.
+    let mut hot = ral_ready_inputs();
+    hot.egt_tur_up = cal.ral.max_egt_abort;
+    state.ral.button_lockout = 0;
+    unsafe { step_ral_state(&raw mut state, &raw const cal, hot) };
+    assert_eq!(state.ral.phase, RAL_PHASE_IDLE);
+
+    // On DSG (is_manual_trans == false), a floating clutch_pressed == true must NOT block RAL!
+    let mut dsg_inp = ral_ready_inputs();
+    dsg_inp.is_manual_trans = false;
+    dsg_inp.clutch_pressed = true;
+    state.ral.button_lockout = 0;
+    let (sup, gate) = unsafe { step_ral_state(&raw mut state, &raw const cal, dsg_inp) };
+    assert!(sup && gate && state.ral.phase == RAL_PHASE_ACTIVE);
+}
+
+#[test]
+fn ral_post_map_confirm_set_lockout_prevents_accidental_activation() {
+    reset_mocks();
+    let mut cal = MultiMapCal::default_cal();
+    cal.debounce_ticks = 1;
+    cal.enter_hold_ticks = 2;
+    cal.ral.map_enables = [1; NUM_MAPS];
+
+    let mut state = MultiMapState::zeroed();
+    MOCK_RPM.with(|c| c.set(3500));
+    MOCK_SPEED_KPH.with(|c| c.set(80));
+    MOCK_PEDAL_PV_AV_H.with(|c| c.set(950));
+    MOCK_GEAR.with(|c| c.set(3));
+
+    // Open map menu by holding Cancel for 2 ticks.
+    MOCK_CRUISE_OFF.with(|c| c.set(true));
+    unsafe {
+        run_cruise_task::<MockEcu>(&raw mut state, &raw const cal);
+        run_cruise_task::<MockEcu>(&raw mut state, &raw const cal);
+    }
+    assert!(state.menu_ticks > 0);
+    assert_eq!(state.ral.phase, RAL_PHASE_IDLE);
+
+    // Release Cancel and press SET to confirm map while at WOT — must confirm map, NOT enter RAL!
+    MOCK_CRUISE_OFF.with(|c| c.set(false));
+    MOCK_CRUISE_SET.with(|c| c.set(true));
+    unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
+    assert_eq!(state.menu_ticks, 0);
+    assert_eq!(state.ral.phase, RAL_PHASE_IDLE);
+    assert_eq!(state.ral.button_lockout, 1);
+
+    // Keeping SET held on subsequent ticks must remain locked out!
+    unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
+    assert_eq!(state.ral.phase, RAL_PHASE_IDLE);
+
+    // Release SET -> clears lockout; next press enters RAL cleanly!
+    MOCK_CRUISE_SET.with(|c| c.set(false));
+    unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
+    assert_eq!(state.ral.button_lockout, 0);
+
+    MOCK_CRUISE_SET.with(|c| c.set(true));
+    unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
+    assert_eq!(state.ral.phase, RAL_PHASE_ACTIVE);
+    // WOT gate must be cleared immediately on the activation tick!
+    assert_eq!(MOCK_WOT_GATE_ENA.with(Cell::get), 0);
+}
+
+#[test]
+fn ral_mooned_torque_max_boost_tune_bumpless_entry_pi_slew_wot_gate_and_crisp_release() {
+    reset_mocks();
+    let mut cal = MultiMapCal::default_cal();
+    cal.ral.map_enables[0] = 1;
+    let mut state = MultiMapState::zeroed();
+
+    // Simulate a typical max-boost / mooned-torque tune:
+    // stock tqi_sp_slow = 950 Nm (30400 raw), physical cylinder torque tqi_bas = 340 Nm (10880 raw).
+    MOCK_RPM.with(|c| c.set(3500));
+    MOCK_STOCK_TQI_SLOW.with(|c| c.set(30_400));
+    MOCK_TQI_BAS.with(|c| c.set(10_880));
+
+    // Seed last_stock_tqi_slow before RAL activates; stock thr_post keeps WOT gate = 1.
+    unsafe {
+        run_ral_tqsp::<MockEcu>(&raw mut state, &raw const cal);
+        run_ral_thr_post::<MockEcu>(&raw mut state, &raw const cal);
+    }
+    assert_eq!(MOCK_TQI_SP_SLOW.with(Cell::get), 30_400);
+    assert_eq!(MOCK_WOT_GATE_ENA.with(Cell::get), 1);
+
+    // Press SET at WOT -> RAL enters, initializing cap from physical tqi_bas (340 Nm), NOT 950 Nm!
+    MOCK_CRUISE_SET.with(|c| c.set(true));
+    unsafe {
+        run_cruise_task::<MockEcu>(&raw mut state, &raw const cal);
+        run_ral_tqsp::<MockEcu>(&raw mut state, &raw const cal);
+        run_ral_thr_post::<MockEcu>(&raw mut state, &raw const cal);
+    }
+    assert_eq!(state.ral.phase, RAL_PHASE_ACTIVE);
+    assert_eq!(state.ral.target_rpm, 3500);
+    assert_eq!(state.ral.tqi_slow_cap, 10_880); // 340 Nm bumpless!
+    assert_eq!(MOCK_TQI_SP_SLOW.with(Cell::get), 10_880);
+    assert_eq!(MOCK_WOT_GATE_ENA.with(Cell::get), 0); // WOT forced-open gate disabled!
+    // Stock cruise task must be suppressed while RAL is active.
+    assert_eq!(MOCK_CRUISE_CALLS.with(Cell::get), 0);
+
+    // RPM creeps +200 RPM above target -> slow PI pulls tqi_slow_cap down, strictly slew-limited
+    // by tqi_slew_down (350 Nm/s = 112 raw/tick) so DV never pops!
+    MOCK_RPM.with(|c| c.set(3700));
+    unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
+    assert_eq!(state.ral.tqi_slow_cap, 10_880 - 112);
+
+    // Sustained +200 RPM error walks smoothly down to min_tqi_slow (120 Nm = 3840).
+    for _ in 0..100 {
+        unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
+    }
+    assert_eq!(state.ral.tqi_slow_cap, cal.ral.min_tqi_slow);
+    // Conditional-integration anti-windup must freeze tqi_i_acc once saturated at min_tqi_slow!
+    let frozen_i = state.ral.tqi_i_acc;
+    for _ in 0..40 {
+        unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
+    }
+    assert_eq!(state.ral.tqi_slow_cap, cal.ral.min_tqi_slow);
+    assert_eq!(state.ral.tqi_i_acc, frozen_i);
+
+    // Sudden pedal lift while still clamped: stock_tqi_sp_slow drops to 0 -> run_ral_tqsp MUST NOT
+    // increase tqi_sp_slow above stock (fail-safe min)!
+    MOCK_STOCK_TQI_SLOW.with(|c| c.set(0));
+    unsafe { run_ral_tqsp::<MockEcu>(&raw mut state, &raw const cal) };
+    assert_eq!(MOCK_TQI_SP_SLOW.with(Cell::get), 0);
+
+    // Restore mooned WOT stock torque and release SET -> fast throttle release unlocks within ~50 ms!
+    MOCK_STOCK_TQI_SLOW.with(|c| c.set(30_400));
+    MOCK_RPM.with(|c| c.set(3500));
+    MOCK_CRUISE_SET.with(|c| c.set(false));
+    unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
+    assert_eq!(state.ral.phase, RAL_PHASE_RAMP_OUT);
+
+    // Release slew 8000 Nm/s = 2560 raw/tick: 3840 -> 14400 takes 5 ticks (50 ms) regardless of 950 Nm moon!
+    for _ in 0..5 {
+        unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
+    }
+    assert_eq!(state.ral.thr_cap_active, 0);
+    unsafe {
+        run_ral_tqsp::<MockEcu>(&raw mut state, &raw const cal);
+        run_ral_thr_post::<MockEcu>(&raw mut state, &raw const cal);
+    }
+    assert_eq!(MOCK_TQI_SP_SLOW.with(Cell::get), 30_400); // Full mooned WOT restored!
+    assert_eq!(MOCK_WOT_GATE_ENA.with(Cell::get), 1); // WOT gate restored!
+
+    // Finish ignition/boost ramp-out (10 ticks total) -> returns to IDLE and stock cruise resumes.
+    for _ in 0..8 {
+        unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
+    }
+    assert_eq!(state.ral.phase, RAL_PHASE_IDLE);
+    assert!(MOCK_CRUISE_CALLS.with(Cell::get) > 0);
+}
+
+#[test]
+fn ral_crank_sync_ignition_egt_curve_fast_trim_boost_override_and_lambda_ceiling() {
+    reset_mocks();
+    let mut cal = MultiMapCal::default_cal();
+    cal.ral.map_enables[0] = 1;
+    cal.ral.ramp_in_ticks = 1; // Instant full blend (weight = 255) for exact math checks
+    cal.ral.ramp_out_ticks = 2;
+
+    // Set Map 1 boost ceiling to 2000 hPa (24120 raw) at 3500 RPM to test ceiling clamping.
+    for g in 0..PUT_SP_Y_LEN {
+        for r in 0..PUT_SP_X_LEN {
+            cal.put_sp_maps[0][g][r] = 24_120; // 2000 hPa ceiling on Map 1
+            cal.put_sp_maps[1][g][r] = 36_180; // 3000 hPa ceiling on Map 2
+        }
+    }
+    cal.ral.map_enables[1] = 1;
+
+    let mut state = MultiMapState::zeroed();
+    MOCK_RPM.with(|c| c.set(3500));
+    MOCK_EGT_TUR_UP.with(|c| c.set(31_141)); // 700 degC -> base_ign = 47 (-18.0 degBTDC)
+    MOCK_STOCK_IGA_AV.with(|c| c.set([127, 127, 127, 127])); // +12.0 degBTDC
+    MOCK_CRUISE_SET.with(|c| c.set(true));
+
+    // Activate on Map 1.
+    unsafe {
+        run_cruise_task::<MockEcu>(&raw mut state, &raw const cal);
+        run_ral_iga::<MockEcu>(&raw mut state, &raw const cal);
+    }
+    assert_eq!(state.ral.ramp_weight, 255);
+    assert_eq!(state.ral.base_ign_raw, 47);
+    assert_eq!(MOCK_IGA_AV.with(Cell::get), [47, 47, 47, 47]);
+
+    // Fast crank-sync RPM trim: RPM climbs +100 RPM above 3500 target (err = -100)
+    // trim = (-100 * 8 * 8) / 300 = -21 raw -> 47 - 21 = 26 -> floored by ign_min_floor (28)!
+    MOCK_RPM.with(|c| c.set(3600));
+    unsafe { run_ral_iga::<MockEcu>(&raw mut state, &raw const cal) };
+    assert_eq!(MOCK_IGA_AV.with(Cell::get), [28, 28, 28, 28]);
+
+    // RPM dips -50 RPM below 3500 target (err = +50) -> trim = (50 * 8 * 8) / 300 = +10 -> 47 + 10 = 57!
+    MOCK_RPM.with(|c| c.set(3450));
+    unsafe { run_ral_iga::<MockEcu>(&raw mut state, &raw const cal) };
+    assert_eq!(MOCK_IGA_AV.with(Cell::get), [57, 57, 57, 57]);
+
+    // Retard-only guarantee: if stock_iga_av is already more retarded (e.g. 40), never advance!
+    MOCK_STOCK_IGA_AV.with(|c| c.set([40, 40, 40, 40]));
+    unsafe { run_ral_iga::<MockEcu>(&raw mut state, &raw const cal) };
+    assert_eq!(MOCK_IGA_AV.with(Cell::get), [40, 40, 40, 40]);
+
+    // EGT climbs to 950 degC (39141 raw) -> base_ign backs off to 79 (-6.0 degBTDC).
+    MOCK_STOCK_IGA_AV.with(|c| c.set([127, 127, 127, 127]));
+    MOCK_RPM.with(|c| c.set(3500));
+    MOCK_EGT_TUR_UP.with(|c| c.set(39_141));
+    unsafe {
+        run_cruise_task::<MockEcu>(&raw mut state, &raw const cal);
+        run_ral_iga::<MockEcu>(&raw mut state, &raw const cal);
+    }
+    assert_eq!(state.ral.base_ign_raw, 79);
+    assert_eq!(MOCK_IGA_AV.with(Cell::get), [79, 79, 79, 79]);
+
+    // Boost pre-spool on Map 1 (2000 hPa ceiling): stock part-load put_sp = 1200 hPa (14472 raw),
+    // RAL target at 3500 RPM is 2150 hPa (25929), capped to Map 1's 2000 hPa (24120)!
+    let put_sentinel = [0xFFFFu16];
+    let dummy_dist = [0u8; 4];
+    MOCK_STOCK_PUT_SP.with(|c| c.set(14_472));
+    let out_m1 = unsafe {
+        run_put_sp_lookup::<MockEcu>(
+            &raw mut state,
+            &raw const cal,
+            put_sentinel.as_ptr(),
+            dummy_dist.as_ptr(),
+            dummy_dist.as_ptr(),
+        )
+    };
+    assert_eq!(out_m1, 24_120);
+
+    // On Map 2 (3000 hPa ceiling), RAL hits full 2150 hPa (25929 raw)!
+    state.active_map = 1;
+    let out_m2 = unsafe {
+        run_put_sp_lookup::<MockEcu>(
+            &raw mut state,
+            &raw const cal,
+            put_sentinel.as_ptr(),
+            dummy_dist.as_ptr(),
+            dummy_dist.as_ptr(),
+        )
+    };
+    assert_eq!(out_m2, 25_929);
+
+    // Lambda ceiling (0.800 = 819 raw): enriches 1.000 (1024) down to 819, never leans out 0.750 (768)!
+    let lam_sentinel = [0xFFFEu16];
+    MOCK_STOCK_U16_MAP.with(|c| c.set(1024));
+    let lam_enriched = unsafe {
+        run_lambda_lookup::<MockEcu>(
+            &raw mut state,
+            &raw const cal,
+            lam_sentinel.as_ptr(),
+            dummy_dist.as_ptr(),
+            dummy_dist.as_ptr(),
+        )
+    };
+    assert_eq!(lam_enriched, 819);
+
+    MOCK_STOCK_U16_MAP.with(|c| c.set(768));
+    let lam_already_rich = unsafe {
+        run_lambda_lookup::<MockEcu>(
+            &raw mut state,
+            &raw const cal,
+            lam_sentinel.as_ptr(),
+            dummy_dist.as_ptr(),
+            dummy_dist.as_ptr(),
+        )
+    };
+    assert_eq!(lam_already_rich, 768);
+}
+
+#[test]
+fn ral_timeout_egt_abort_cooldown_misfire_tail_and_mil_blink() {
+    reset_mocks();
+    let mut cal = MultiMapCal::default_cal();
+    cal.ral.map_enables[0] = 1;
+    cal.ral.max_duration_ticks = 25;
+    cal.ral.cooldown_ticks = 10;
+    cal.ral.ramp_in_ticks = 1;
+    cal.ral.ramp_out_ticks = 1;
+    cal.ral.tqi_release_slew = 0; // Instant throttle release
+    cal.ral.mis_tail_ticks = 5;
+
+    let mut state = MultiMapState::zeroed();
+    MOCK_RPM.with(|c| c.set(3500));
+    MOCK_CRUISE_SET.with(|c| c.set(true));
+
+    // Tick 1: enters Active, MIL blink starts ON, misfire inhibit active.
+    unsafe {
+        run_cruise_task::<MockEcu>(&raw mut state, &raw const cal);
+        run_ral_mil::<MockEcu>(&raw mut state, &raw const cal);
+        run_ral_mis_inh::<MockEcu>(&raw mut state, &raw const cal);
+    }
+    assert_eq!(state.ral.phase, RAL_PHASE_ACTIVE);
+    assert_eq!(MOCK_MIL_LAMP.with(Cell::get), 1);
+    assert_eq!(MOCK_MIS_INH.with(Cell::get), 1);
+
+    // After RAL_MIL_BLINK_HALF_PERIOD_TICKS (20) ticks, MIL phase toggles to 0!
+    for _ in 0..RAL_MIL_BLINK_HALF_PERIOD_TICKS {
+        unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
+    }
+    unsafe { run_ral_mil::<MockEcu>(&raw mut state, &raw const cal) };
+    assert_eq!(MOCK_MIL_LAMP.with(Cell::get), 0);
+
+    // Run until max_duration_ticks (25) triggers timeout -> RampOut -> Cooldown!
+    for _ in 0..6 {
+        unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
+    }
+    assert_eq!(state.ral.phase, RAL_PHASE_RAMP_OUT);
+    assert_eq!(state.ral.abort_reason, RAL_EXIT_TIMEOUT);
+    assert_eq!(state.ral.button_lockout, 1);
+
+    // Next tick finishes RampOut -> enters Cooldown; stock MIL restores 0; misfire tail still active!
+    unsafe {
+        run_cruise_task::<MockEcu>(&raw mut state, &raw const cal);
+        run_ral_mil::<MockEcu>(&raw mut state, &raw const cal);
+        run_ral_mis_inh::<MockEcu>(&raw mut state, &raw const cal);
+    }
+    assert_eq!(state.ral.phase, RAL_PHASE_COOLDOWN);
+    assert_eq!(MOCK_MIL_LAMP.with(Cell::get), 0);
+    assert_eq!(MOCK_MIS_INH.with(Cell::get), 1);
+
+    // Misfire tail (5 ticks) expires cleanly while in Cooldown.
+    for _ in 0..6 {
+        unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
+    }
+    unsafe { run_ral_mis_inh::<MockEcu>(&raw mut state, &raw const cal) };
+    assert_eq!(MOCK_MIS_INH.with(Cell::get), 0);
+
+    // Finish Cooldown while still holding SET -> enters Idle but button_lockout prevents re-trigger!
+    for _ in 0..6 {
+        unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
+    }
+    assert_eq!(state.ral.phase, RAL_PHASE_IDLE);
+    assert_eq!(state.ral.button_lockout, 1);
+
+    // Release SET, re-press SET -> enters Active; now trigger EGT hard abort!
+    MOCK_CRUISE_SET.with(|c| c.set(false));
+    unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
+    MOCK_CRUISE_SET.with(|c| c.set(true));
+    unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
+    assert_eq!(state.ral.phase, RAL_PHASE_ACTIVE);
+
+    MOCK_EGT_TUR_UP.with(|c| c.set(cal.ral.max_egt_abort));
+    unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
+    assert_eq!(state.ral.phase, RAL_PHASE_RAMP_OUT);
+    assert_eq!(state.ral.abort_reason, RAL_EXIT_EGT);
+    assert_eq!(state.ral.cooldown_ticks, cal.ral.cooldown_ticks);
 }

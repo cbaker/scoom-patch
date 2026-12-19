@@ -236,6 +236,58 @@ pub fn lookup_1d_u16_volatile<const N: usize>(
     unsafe { core::ptr::read_volatile(val_ptr.add(N - 1)) }
 }
 
+/// Linear 1D table interpolation over a monotonically non-decreasing `u16` axis to `u8` values.
+///
+/// Out-of-range inputs saturate to the first or last table entry.
+pub fn lookup_1d_u16_to_u8<const N: usize>(axis: &[u16; N], values: &[u8; N], x: u16) -> u8 {
+    lookup_1d_u16_to_u8_volatile(&raw const *axis, &raw const *values, x)
+}
+
+/// Volatile 1D table interpolation over a `u16` X-axis and `u8` flash calibration values (`CAL_CAVE`).
+///
+/// Useful for mixed-width curves such as EGT (`u16`) -> ignition timing (`u8`).
+pub fn lookup_1d_u16_to_u8_volatile<const N: usize>(
+    axis: *const [u16; N],
+    values: *const [u8; N],
+    x: u16,
+) -> u8 {
+    if N == 0 {
+        return 0;
+    }
+    let axis_ptr = axis as *const u16;
+    let val_ptr = values as *const u8;
+
+    let first_x = unsafe { core::ptr::read_volatile(axis_ptr) };
+    if x <= first_x || N == 1 {
+        return unsafe { core::ptr::read_volatile(val_ptr) };
+    }
+    let last_x = unsafe { core::ptr::read_volatile(axis_ptr.add(N - 1)) };
+    if x >= last_x {
+        return unsafe { core::ptr::read_volatile(val_ptr.add(N - 1)) };
+    }
+
+    let mut i = 0;
+    let mut x0 = first_x;
+    while i + 1 < N {
+        let x1 = unsafe { core::ptr::read_volatile(axis_ptr.add(i + 1)) };
+        if x <= x1 {
+            let y0 = unsafe { core::ptr::read_volatile(val_ptr.add(i)) } as i32;
+            let span = x1.saturating_sub(x0) as i32;
+            if span == 0 {
+                return y0 as u8;
+            }
+            let pos = (x - x0) as i32;
+            let y1 = unsafe { core::ptr::read_volatile(val_ptr.add(i + 1)) } as i32;
+            let interp = y0 + (((y1 - y0) * pos) / span);
+            return sat_u8(interp);
+        }
+        x0 = x1;
+        i += 1;
+    }
+
+    unsafe { core::ptr::read_volatile(val_ptr.add(N - 1)) }
+}
+
 /// Bilinear 2D `u8` table interpolation over monotonically non-decreasing `u8` axes.
 ///
 /// Storage layout is row-major `map[y_index][x_index]` (`NY` rows of `NX` columns).
@@ -435,6 +487,24 @@ mod tests {
         assert_eq!(lookup_1d_u16(&axis, &vals, 3000), 300);
         assert_eq!(lookup_1d_u16(&axis, &vals, 5000), 350);
         assert_eq!(lookup_1d_u16(&axis, &vals, 7000), 300);
+    }
+
+    #[test]
+    fn test_lookup_1d_u16_to_u8() {
+        let egt_axis = [31_141u16, 34_981, 37_541, 39_141];
+        let ign_vals = [47u8, 55, 65, 79];
+
+        assert_eq!(lookup_1d_u16_to_u8(&egt_axis, &ign_vals, 20_000), 47);
+        assert_eq!(lookup_1d_u16_to_u8(&egt_axis, &ign_vals, 31_141), 47);
+        assert_eq!(lookup_1d_u16_to_u8(&egt_axis, &ign_vals, 33_061), 51);
+        assert_eq!(lookup_1d_u16_to_u8(&egt_axis, &ign_vals, 36_261), 60);
+        assert_eq!(lookup_1d_u16_to_u8(&egt_axis, &ign_vals, 45_000), 79);
+
+        // Duplicate X breakpoints must not divide by zero.
+        let dup_axis = [100u16, 200, 200, 300];
+        let dup_vals = [10u8, 20, 40, 60];
+        assert_eq!(lookup_1d_u16_to_u8(&dup_axis, &dup_vals, 200), 20);
+        assert_eq!(lookup_1d_u16_to_u8(&dup_axis, &dup_vals, 250), 50);
     }
 
     #[test]
