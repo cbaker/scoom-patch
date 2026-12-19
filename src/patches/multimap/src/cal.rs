@@ -1,7 +1,8 @@
 //! Calibration (`CAL_CAVE`) and runtime scratch-RAM (`PATCH_RAM`) layouts for `multimap`.
 
-use core::cell::UnsafeCell;
 use core::ptr::{read_volatile, write_volatile};
+use simos18::cal::Q7_UNITY;
+use simos18::state::PatchStateCell;
 
 /// Maximum number of calibration map slots compiled into `CAL_CAVE` (Maps 1..=5).
 pub const NUM_MAPS: usize = 5;
@@ -33,8 +34,8 @@ pub const WEIGHT_IGN_TEMP_FAC: usize = 5;
 pub const FLEX_U16_ZERO_OFFSET: u16 = 0x8000; // 32768 -> 0.0 hPa / 0.0 lambda
 pub const FLEX_IGN_ZERO_OFFSET: u8 = 95; // 0x5F -> 0.0 deg (`0.375 deg/LSB`)
 pub const FLEX_MPI_ZERO_OFFSET: u8 = 128; // 0x80 -> 0.0 split factor
-/// Q7 unity weight (`128 == 1.0x`).
-pub const FLEX_WEIGHT_UNITY: u8 = 128;
+/// Q7 unity weight (`128 == 1.0x`), re-exported from `simos18::cal::Q7_UNITY`.
+pub const FLEX_WEIGHT_UNITY: u8 = Q7_UNITY;
 
 /// Default ethanol-content axis breakpoints (`fac_afu_ratio`, `128 == 100%`):
 /// `[0%, 15%, 30%, 45%, 60%, 75%, 90%, 100%]`.
@@ -282,21 +283,7 @@ impl MultiMapState {
 }
 
 /// Sync wrapper placing mutable patch state in `.patch_ram` without `static mut` references.
-#[repr(transparent)]
-pub struct StateCell(UnsafeCell<MultiMapState>);
-
-unsafe impl Sync for StateCell {}
-
-impl StateCell {
-    pub const fn new(val: MultiMapState) -> Self {
-        Self(UnsafeCell::new(val))
-    }
-
-    #[inline(always)]
-    pub const fn get(&self) -> *mut MultiMapState {
-        self.0.get()
-    }
-}
+pub type StateCell = PatchStateCell<MultiMapState>;
 
 #[inline(always)]
 pub(crate) unsafe fn read_effective_map_count(cal: *const MultiMapCal) -> u8 {

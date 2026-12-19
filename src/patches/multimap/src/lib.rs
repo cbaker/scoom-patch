@@ -35,7 +35,7 @@ pub use cal::{
 pub use flex::{
     apply_flex_ign, apply_flex_ign_temp_fac, apply_flex_lambda, apply_flex_mpi, apply_flex_torque,
     evaluate_map_put_sp, run_ign_lookup, run_ign_temp_fac_lookup, run_lambda_lookup,
-    run_mpi_lookup, run_put_sp_lookup, run_torque_lookup, scale_signed_q7, update_flex_weights,
+    run_mpi_lookup, run_put_sp_lookup, run_torque_lookup, update_flex_weights,
 };
 pub use nvm::{
     nvm_load_state, nvm_reset_state, nvm_store_state, run_nvm_load, run_nvm_reset, run_nvm_store,

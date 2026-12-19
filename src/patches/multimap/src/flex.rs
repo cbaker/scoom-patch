@@ -14,40 +14,13 @@ use crate::cal::{
     WEIGHT_MPI, WEIGHT_PUT_SP, WEIGHT_TORQUE, ensure_state_initialized,
 };
 use core::ptr::{read_volatile, write_volatile};
-use simos18::cal::{lookup_1d_u8_volatile, lookup_2d_u16_volatile};
+use simos18::cal::{
+    decode_offset_u8, decode_offset_u16, encode_offset_u8, lookup_1d_u8_volatile,
+    lookup_2d_u16_volatile, sat_i16, sat_u8, sat_u16, scale_signed_q7, scale_unsigned_q7,
+};
 use simos18::signals::{
     AxisLookupAsw, EngineSignals, FlexFuelAsw, FlexFuelSignals, Map2dLookupAsw, MultiMapSignals,
 };
-
-/// Scale a signed delta by a Q7 unsigned weight (`0..=255`, `128 = 1.0x`), truncating toward zero.
-#[inline(always)]
-pub const fn scale_signed_q7(delta: i32, weight_q7: u8) -> i32 {
-    (delta * (weight_q7 as i32)) / 128
-}
-
-/// Saturate an `i32` into `u16` (`0..=65535`).
-#[inline(always)]
-const fn sat_u16(val: i32) -> u16 {
-    if val <= 0 {
-        0
-    } else if val >= u16::MAX as i32 {
-        u16::MAX
-    } else {
-        val as u16
-    }
-}
-
-/// Saturate an `i32` into `u8` (`0..=255`).
-#[inline(always)]
-const fn sat_u8(val: i32) -> u8 {
-    if val <= 0 {
-        0
-    } else if val >= u8::MAX as i32 {
-        u8::MAX
-    } else {
-        val as u8
-    }
-}
 
 /// Refresh all 6 Q7 flex-fuel weights in `state.flex.weights` from live `ethanol_ratio` (`0..=128`).
 pub unsafe fn update_flex_weights(
@@ -93,7 +66,7 @@ pub unsafe fn evaluate_map_put_sp(
         let adder_table = unsafe { &raw const (*cal).flex.put_sp_adder };
         let raw_adder = lookup_2d_u16_volatile(x_axis, y_axis, adder_table, rpm_n, gear as u16);
         let weight = unsafe { read_volatile(&raw const (*state).flex.weights[WEIGHT_PUT_SP]) };
-        let signed = (raw_adder as i32) - (FLEX_U16_ZERO_OFFSET as i32);
+        let signed = decode_offset_u16(raw_adder, FLEX_U16_ZERO_OFFSET);
         scale_signed_q7(signed, weight)
     } else {
         0
@@ -106,7 +79,7 @@ pub unsafe fn evaluate_map_put_sp(
         write_volatile(&raw mut (*state).last_map_put_sp, effective_map_put_sp);
         write_volatile(
             &raw mut (*state).flex.last_put_sp_delta,
-            flex_delta.clamp(i16::MIN as i32, i16::MAX as i32) as i16,
+            sat_i16(flex_delta),
         );
     }
 
@@ -122,13 +95,13 @@ pub unsafe fn apply_flex_ign(
 ) -> u8 {
     let delta = if flex_enabled {
         let weight = unsafe { read_volatile(&raw const (*state).flex.weights[WEIGHT_IGN]) };
-        let signed = (raw_flex_ign_adder as i32) - (FLEX_IGN_ZERO_OFFSET as i32);
+        let signed = decode_offset_u8(raw_flex_ign_adder, FLEX_IGN_ZERO_OFFSET);
         scale_signed_q7(signed, weight)
     } else {
         0
     };
 
-    let diag = sat_u8(delta + (FLEX_IGN_ZERO_OFFSET as i32));
+    let diag = encode_offset_u8(delta, FLEX_IGN_ZERO_OFFSET);
     unsafe { write_volatile(&raw mut (*state).flex.last_ign_adder, diag) };
 
     sat_u8((stock_ign as i32) + delta)
@@ -143,18 +116,13 @@ pub unsafe fn apply_flex_lambda(
 ) -> u16 {
     let delta = if flex_enabled {
         let weight = unsafe { read_volatile(&raw const (*state).flex.weights[WEIGHT_LAMBDA]) };
-        let signed = (raw_flex_lambda_adder as i32) - (FLEX_U16_ZERO_OFFSET as i32);
+        let signed = decode_offset_u16(raw_flex_lambda_adder, FLEX_U16_ZERO_OFFSET);
         scale_signed_q7(signed, weight)
     } else {
         0
     };
 
-    unsafe {
-        write_volatile(
-            &raw mut (*state).flex.last_lambda_delta,
-            delta.clamp(i16::MIN as i32, i16::MAX as i32) as i16,
-        );
-    }
+    unsafe { write_volatile(&raw mut (*state).flex.last_lambda_delta, sat_i16(delta)) };
 
     sat_u16((stock_lambda as i32) + delta)
 }
@@ -168,7 +136,7 @@ pub unsafe fn apply_flex_torque(
 ) -> u16 {
     let delta = if flex_enabled {
         let weight = unsafe { read_volatile(&raw const (*state).flex.weights[WEIGHT_TORQUE]) };
-        (((raw_flex_torque_adder as u32) * (weight as u32)) >> 7) as i32
+        scale_unsigned_q7(raw_flex_torque_adder as u32, weight) as i32
     } else {
         0
     };
@@ -187,13 +155,13 @@ pub unsafe fn apply_flex_mpi(
 ) -> u8 {
     let delta = if flex_enabled {
         let weight = unsafe { read_volatile(&raw const (*state).flex.weights[WEIGHT_MPI]) };
-        let signed = (raw_flex_mpi_adder as i32) - (FLEX_MPI_ZERO_OFFSET as i32);
+        let signed = decode_offset_u8(raw_flex_mpi_adder, FLEX_MPI_ZERO_OFFSET);
         scale_signed_q7(signed, weight)
     } else {
         0
     };
 
-    let diag = sat_u8(delta + (FLEX_MPI_ZERO_OFFSET as i32));
+    let diag = encode_offset_u8(delta, FLEX_MPI_ZERO_OFFSET);
     unsafe { write_volatile(&raw mut (*state).flex.last_mpi_adder, diag) };
 
     // Apply 2x step so signed `-128..+127` spans the full `-256..+254` factor range.
@@ -209,7 +177,7 @@ pub unsafe fn apply_flex_ign_temp_fac(
     let out = if flex_enabled {
         let weight =
             unsafe { read_volatile(&raw const (*state).flex.weights[WEIGHT_IGN_TEMP_FAC]) };
-        sat_u8((((stock_fac as u32) * (weight as u32)) >> 7) as i32)
+        sat_u8(scale_unsigned_q7(stock_fac as u32, weight) as i32)
     } else {
         stock_fac
     };

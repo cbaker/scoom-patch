@@ -7,9 +7,7 @@ use crate::cal::{
 use crate::flex::update_flex_weights;
 use core::ptr::{read_volatile, write_volatile};
 use simos18::signals::{FlexFuelSignals, MultiMapAsw, MultiMapSignals};
-
-/// Sentinel stored in button debounce counters once an edge has fired, cleared on button release.
-const DEBOUNCE_LATCHED: u8 = 0xFF;
+use simos18::state::{DEBOUNCE_LATCHED, poll_debounced_edge};
 
 /// Cruise control state `VLCSt_st_VW == 2` (active vehicle speed regulation).
 pub const VLC_STATE_ACTIVE_CONTROL: u8 = 2;
@@ -24,26 +22,6 @@ pub struct SwitchInputs {
     pub cruise_down: bool,
     pub cruise_main: bool,
     pub vlc_state: u8,
-}
-
-/// Edge-triggered button debouncer. Returns `true` exactly once per press after `threshold` ticks.
-#[inline]
-fn poll_debounced_edge(counter: &mut u8, pressed: bool, threshold: u8) -> bool {
-    if !pressed {
-        *counter = 0;
-        return false;
-    }
-    if *counter == DEBOUNCE_LATCHED {
-        return false;
-    }
-    let next = counter.saturating_add(1);
-    if next >= threshold {
-        *counter = DEBOUNCE_LATCHED;
-        true
-    } else {
-        *counter = next;
-        false
-    }
 }
 
 #[derive(Clone, Copy)]
