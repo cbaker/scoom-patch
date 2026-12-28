@@ -1,6 +1,6 @@
-//! Clean-room `immo_off` patch for Continental Simos 18 / 18.10.
+//! `immo_off` patch for Simos 18 / 18.10.
 //!
-//! Hooks a generated ASW RAM-byte accessor that feeds the immobilizer status checks:
+//! Hooks an ASW RAM-byte getter that feeds the immobilizer status checks:
 //!
 //! ```text
 //! movh.a a15,#hi
@@ -8,9 +8,8 @@
 //! ret
 //! ```
 //!
-//! The `ld.bu` instruction is replaced with a `j` hook to [`scoom_immo_off_const`], which returns
-//! the constant [`FORCED_VALUE`] in `d2`. Because `j` preserves `a11`, returning from the hook
-//! returns directly to the accessor's caller.
+//! The `ld.bu` is replaced with a `j` to [`scoom_immo_off_const`], returning [`FORCED_VALUE`]
+//! in `d2`. Because `j` leaves `a11` intact, returning here goes straight back to the caller.
 //!
 //! | Target | Hook Site (`ld.bu`) | Accessor RAM byte |
 //! | :--- | :--- | :--- |
@@ -19,16 +18,16 @@
 
 #![cfg_attr(target_os = "none", no_std)]
 
-/// Constant returned to every caller of the patched accessor (`0x58` / `88`).
+/// Constant returned in place of the accessor's RAM byte (`0x58` / `88`).
 pub const FORCED_VALUE: u8 = 0x58;
 
-/// Replacement value for the accessor's RAM byte.
+/// Returns [`FORCED_VALUE`].
 #[inline(always)]
 pub const fn forced_value() -> u8 {
     FORCED_VALUE
 }
 
-/// TriCore `extern "C"` hook entry point replacing the accessor's `ld.bu d2,[a15]off`.
+/// Hook entry point replacing `ld.bu d2,[a15]off`.
 #[unsafe(no_mangle)]
 pub extern "C" fn scoom_immo_off_const() -> u8 {
     forced_value()

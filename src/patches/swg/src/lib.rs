@@ -1,4 +1,4 @@
-//! Simple Wastegate (`swg`) patch for Continental Simos 18 / 18.10.
+//! Simple Wastegate (`swg`) patch for Simos 18 / 18.10.
 //!
 //! Replaces the X/Y lookup inputs for the stock 16x10 wastegate precontrol map
 //! (`ip_fac_bpa_sp[0..1]`) in `CHRG_Turbocharger_turbine_control` with engine speed
@@ -11,22 +11,18 @@
 //!   0x80194BB4: call SRV_MAP_2D_LOOKUP_U16(ip_fac_bpa_sp[vvl], &x_dist, &y_dist)          -> untouched
 //! ```
 //!
-//! - **No custom calibration**: Stock `SRV_AXIS_LOOKUP_U16` natively clamps inputs to the
-//!   stock axis endpoints, and downstream WG position control remains untouched.
-//! - **VVL**: `ip_fac_bpa_sp[0]` and `ip_fac_bpa_sp[1]` share both axes and continue to
-//!   switch automatically via `lv_state_vvl_tcha` (or `idx_tcha_tur_mdl` on Simos 18.10);
-//!   tune both tables for `(n, put_sp)` on VVL-equipped engines.
-//! - **Multi-target**: RAM and ASW addresses resolve via `ActiveTarget` (`TARGET=s50`, `a05`, ...).
+//! Stock `SRV_AXIS_LOOKUP_U16` already clamps inputs to the axis endpoints, and downstream WG
+//! position control stays untouched, so no extra calibration block is needed. On VVL engines,
+//! `ip_fac_bpa_sp[0]` and `ip_fac_bpa_sp[1]` share both axes and keep switching via
+//! `lv_state_vvl_tcha` (or `idx_tcha_tur_mdl` on Simos 18.10), so tune both tables for
+//! `(n, put_sp)`. Addresses resolve through `ActiveTarget` (`TARGET=s50`, `a05`, ...).
 
 #![cfg_attr(target_os = "none", no_std)]
 
 use simos18::signals::{AxisLookupAsw, EngineSignals};
 use simos18::targets::ActiveTarget;
 
-/// Target-generic Axis 1 hook implementation over any Simos 18 / 18.10 `T`.
-///
-/// Forwards stock `axis_ptr` (`&ldp_fac_1_ip_fac_bpa_sp`) and `distrib_out` unchanged while
-/// substituting live engine speed `n` for stock `fac_1_put_ad`.
+/// Forwards `axis_ptr` (`&ldp_fac_1_ip_fac_bpa_sp`) and `distrib_out`, replacing `fac_1_put_ad` with `n`.
 #[inline(always)]
 pub unsafe fn run_swg_axis1<T: EngineSignals + AxisLookupAsw>(
     axis_ptr: *const u16,
@@ -37,10 +33,7 @@ pub unsafe fn run_swg_axis1<T: EngineSignals + AxisLookupAsw>(
     unsafe { T::srv_axis_lookup_u16(axis_ptr, distrib_out, rpm_n) };
 }
 
-/// Target-generic Axis 2 hook implementation over any Simos 18 / 18.10 `T`.
-///
-/// Forwards stock `axis_ptr` (`&ldp_fac_2_ip_fac_bpa_sp`) and `distrib_out` unchanged while
-/// substituting live boost setpoint `put_sp` for stock `fac_2_put_ad`.
+/// Forwards `axis_ptr` (`&ldp_fac_2_ip_fac_bpa_sp`) and `distrib_out`, replacing `fac_2_put_ad` with `put_sp`.
 #[inline(always)]
 pub unsafe fn run_swg_axis2<T: EngineSignals + AxisLookupAsw>(
     axis_ptr: *const u16,
@@ -51,7 +44,7 @@ pub unsafe fn run_swg_axis2<T: EngineSignals + AxisLookupAsw>(
     unsafe { T::srv_axis_lookup_u16(axis_ptr, distrib_out, put_sp) };
 }
 
-/// TriCore `extern "C"` hook entry point for Axis 1 (`ldp_fac_1_ip_fac_bpa_sp`).
+/// Hook entry point for axis 1 (`ldp_fac_1_ip_fac_bpa_sp`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn scoom_swg_axis1(
     axis_ptr: *const u16,
@@ -61,7 +54,7 @@ pub unsafe extern "C" fn scoom_swg_axis1(
     unsafe { run_swg_axis1::<ActiveTarget>(axis_ptr, distrib_out, stock_fac1_zext) };
 }
 
-/// TriCore `extern "C"` hook entry point for Axis 2 (`ldp_fac_2_ip_fac_bpa_sp`).
+/// Hook entry point for axis 2 (`ldp_fac_2_ip_fac_bpa_sp`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn scoom_swg_axis2(
     axis_ptr: *const u16,

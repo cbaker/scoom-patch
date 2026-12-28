@@ -1,16 +1,15 @@
-//! Clean-room `free_sap` patch for Continental Simos 18 / 18.10.
+//! `free_sap` patch for Simos 18 / 18.10.
 //!
-//! Detaches the Secondary Air (`SAIR`) control logic from the physical Secondary Air Pump (SAP)
-//! hardware output wrapper by hooking its entry point with a `j` jump to [`scoom_free_sap_noop`],
-//! which compiles to a bare `ret` (`00 90`). Because `j` preserves `a11`, jumping to `ret`
-//! returns immediately to the wrapper's caller with no stack or register side effects —
-//! functionally equivalent to replacing the wrapper's first instruction with `ret` in place.
+//! Disconnects the Secondary Air (`SAIR`) logic from the Secondary Air Pump (SAP) output wrapper
+//! by patching its entry with a `j` to [`scoom_free_sap_noop`], which compiles to a bare `ret`
+//! (`00 90`). Because `j` preserves `a11`, this returns straight to the caller with no stack or
+//! register changes, same as putting a `ret` at the start of the wrapper.
 //!
 //! ## Underlying Hardware Output
 //!
 //! Both stock wrappers forward the requested pump state (`d4`) to the low-level BSW DIO/MSC
-//! output writer for channel `0x2003` (`8195`), which read-modify-writes **bit 3** of TC1791
-//! **`MSC1_DD` (`0xF000091C`)** over the MSC1 bus to the external smart power-stage IC.
+//! writer for channel `0x2003` (`8195`), which read-modify-writes bit 3 of TC1791 `MSC1_DD`
+//! (`0xF000091C`) over MSC1 to the smart power-stage IC.
 //!
 //! ```text
 //! mov   d5,d4          ; <- replaced with `j scoom_free_sap_noop`
@@ -18,8 +17,8 @@
 //! j     bsw_dio_write
 //! ```
 //!
-//! BSW startup initialization calls the low-level writer directly with `(0x2003, 0)`, so the
-//! SAP relay output stays initialized OFF at boot and is never overwritten by `SAIR` afterward.
+//! BSW init calls the low-level writer directly with `(0x2003, 0)`, so the SAP relay stays off
+//! at boot and `SAIR` never turns it back on.
 //!
 //! ## Hook Sites & Callers
 //!
@@ -28,20 +27,19 @@
 //! | `s50` (`SC800S50`) | `0x800A6738` | `0x800A7ADC` | `0x80107F02`, `0x808F8F20`, `0x808F9A30` | `0x800E0616` |
 //! | `a05` (`SCGA050`)  | `0x80096710` | `0x8009978C` | `0x80987D06`, `0x809D9866` | `0x809A84DA` |
 //!
-//! None of the callers inspect `d2` (the wrapper returns `void`), and neither wrapper has any
+//! None of the callers check `d2` (the wrapper returns `void`), and neither wrapper has any
 //! mid-function branch targets.
 //!
 //! ## Caveats
 //!
-//! - ASW state flags (`lv_sap`: `0xD00015F2` on S50, `0xD000117E` on A05) continue updating
-//!   normally in RAM.
-//! - Secondary Air Valve (`SAV`, controlled by `lv_sav[0]`: `0xD00015FE` on S50, `0xD000118A`
-//!   on A05) is untouched.
-//! - Secondary air flow/pressure diagnostics and DTCs are not disabled by this patch.
+//! - ASW state flags (`lv_sap`: `0xD00015F2` on S50, `0xD000117E` on A05) still update in RAM.
+//! - The Secondary Air Valve (`SAV`, via `lv_sav[0]`: `0xD00015FE` on S50, `0xD000118A` on A05)
+//!   is untouched.
+//! - Secondary air flow/pressure diagnostics and DTCs are not disabled here.
 
 #![cfg_attr(target_os = "none", no_std)]
 
-/// TriCore `extern "C"` hook entry point turning the SAP hardware output wrapper into a no-op.
+/// No-op hook replacing the SAP output wrapper entry.
 #[unsafe(no_mangle)]
 pub extern "C" fn scoom_free_sap_noop(_enable: u8) {}
 

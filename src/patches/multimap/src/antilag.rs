@@ -1,22 +1,19 @@
-//! Quiet non-SCC Rolling Antilag (RAL) controller for Continental Simos 18 / 18.10.
+//! Quiet non-SCC rolling antilag (RAL) controller for Simos 18 / 18.10.
 //!
-//! Mimics MHD's BMW S58 rolling-antilag architecture without Selective Cylinder Cut (SCC):
-//! - **Slow loop (10 ms PI):** Caps `tqi_sp_slow` in `TQSP_Torque_coord` (clamped `<= stock`) and
-//!   clears Simos 18's forced-WOT override gate (`lv_prs_thr_sp_1_ena = 0` in `thr_post`) so the
-//!   native compressible throttle model (`ar_thr_calc -> THRO_tps_sp_mdl`) smoothly modulates the
-//!   throttle blade across rising pre-throttle boost — working identically on torque-based tunes
-//!   and mooned-torque / max-boost tunes.
-//! - **Fast loop (crank-sync + 10 ms):** Retards `iga_av[0..3]` in `IGSP_final_iga` to an
-//!   EGT-compensated ATDC base curve (`teg_tur_up`) plus a fast proportional RPM-error trim that
-//!   damps airpath lag on the very next combustion event.
-//! - **Boost pre-spool:** Overrides `ip_put_sp` in `scoom_mm_put_sp_lookup` with an RPM-indexed
-//!   RAL boost target (capped `<= effective_map_put_sp` and still guarded by stock `put_sp_tol`),
-//!   closing the wastegate tightly on both stock WG control and stacked `swg`.
-//! - **Optional lambda enrichment:** Applies a rich-side lambda ceiling (`min(normal, ceiling)`)
-//!   inside `scoom_mm_lambda_lookup` for exhaust-valve/turbine cooling and stable ATDC combustion.
-//! - **Safety & driver feedback:** Misfire detection inhibit (`lv_inh_app_det_mis = 1`) during RAL
-//!   and post-release tail, blinking MIL (`lv_mil`) while active, and comprehensive speed, RPM,
-//!   pedal, brake, MT clutch, gear, oil/coolant temp, EGT, overspeed, and duration/cooldown guards.
+//! Uses a slow throttle loop plus fast ignition retard instead of cylinder cut:
+//! - Slow loop (10 ms PI): caps `tqi_sp_slow` in `TQSP_Torque_coord` (never above stock) and
+//!   clears the forced-WOT override gate (`lv_prs_thr_sp_1_ena = 0` in `thr_post`) so
+//!   `ar_thr_calc -> THRO_tps_sp_mdl` modulates the throttle blade as pre-throttle boost rises.
+//!   Works the same on torque-based and mooned-torque / max-boost tunes.
+//! - Fast loop (crank-sync + 10 ms): retards `iga_av[0..3]` in `IGSP_final_iga` to an
+//!   EGT-compensated ATDC base curve (`teg_tur_up`) plus a proportional RPM-error trim.
+//! - Boost pre-spool: overrides `ip_put_sp` in `scoom_mm_put_sp_lookup` with an RPM-indexed
+//!   boost target (capped at `effective_map_put_sp`, still bounded by stock `put_sp_tol`).
+//! - Lambda enrichment: optional rich-side ceiling (`min(normal, ceiling)`) in
+//!   `scoom_mm_lambda_lookup` to cool valves/turbine and keep ATDC combustion stable.
+//! - Safety and feedback: inhibits misfire detection (`lv_inh_app_det_mis = 1`) during RAL
+//!   and the post-release tail, optionally blinks the MIL (`lv_mil`), and checks speed, RPM,
+//!   pedal, brake, MT clutch, gear, oil/coolant temp, EGT, overspeed, duration, and cooldown.
 
 use crate::cal::{MultiMapCal, MultiMapState, NUM_MAPS, ensure_state_initialized};
 use core::ptr::{read_volatile, write_volatile};
@@ -67,9 +64,9 @@ pub const DEFAULT_RAL_IGN_EGT_AXIS: [u16; RAL_IGN_EGT_AXIS_LEN] = [31_141, 34_98
 /// Default ATDC base ignition curve (`-18.0, -15.0, -11.25, -6.0 degBTDC`, `raw = deg / 0.375 + 95`).
 pub const DEFAULT_RAL_IGN_BASE_VS_EGT: [u8; RAL_IGN_EGT_AXIS_LEN] = [47, 55, 65, 79];
 
-/// Flash-resident (`CAL_CAVE`) Rolling Antilag calibration block (`92` bytes, 4-byte multiple, zero hidden padding).
+/// Flash-resident (`CAL_CAVE`) rolling antilag calibration block (`92` bytes, 4-byte multiple).
 ///
-/// All `u16`/`i16` fields are grouped first for strict 2-byte alignment with zero hidden padding.
+/// `u16`/`i16` fields come first so the struct stays 2-byte aligned with no hidden padding.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RalCal {
@@ -111,7 +108,7 @@ pub struct RalCal {
     pub tqi_slew_down: u16,
     /// Max upward torque slew rate while active (`Nm/s`, default `600`, `0` = unlimited).
     pub tqi_slew_up: u16,
-    /// Fast upward torque release slew rate on exit (`Nm/s`, default `8000` ≈ 30 ms, `0` = instant).
+    /// Fast upward torque release slew rate on exit (`Nm/s`, default `8000` ~30 ms, `0` = instant).
     pub tqi_release_slew: u16,
     /// Rich-side lambda ceiling during RAL (`Q10`: `1024 = 1.000`, default `819` = 0.800, `0` = disabled).
     pub lambda_ceiling: u16,
@@ -135,7 +132,7 @@ pub struct RalCal {
     pub ign_min_floor: u8,
     /// Fast crank-sync proportional RPM-error ignition trim gain (`0.01 deg/RPM/LSB`, default `8`).
     pub ign_kp: u8,
-    /// Max symmetric ± fast ignition trim authority (`0.375 deg/LSB`, default `21` ≈ 7.875 deg).
+    /// Max symmetric +/- fast ignition trim authority (`0.375 deg/LSB`, default `21` ~7.875 deg).
     pub ign_max_trim: u8,
     /// Smooth engagement blend duration in 10 ms ticks (default `15` = 150 ms).
     pub ramp_in_ticks: u8,
@@ -143,7 +140,7 @@ pub struct RalCal {
     pub ramp_out_ticks: u8,
     /// Misfire inhibit hold tail in 10 ms ticks after ramp-out completes (default `40` = 400 ms).
     pub mis_tail_ticks: u8,
-    /// Explicit trailing alignment bytes (`size_of::<RalCal>() == 92`, zero hidden padding, 4-byte multiple).
+    /// Trailing padding bytes (`size_of::<RalCal>() == 92`).
     pub _reserved: [u8; 3],
 }
 
@@ -191,7 +188,7 @@ impl RalCal {
     }
 }
 
-/// Runtime Rolling Antilag state inside `PATCH_RAM` (`28` bytes, 4-byte aligned, zero padding).
+/// Runtime rolling antilag state in `PATCH_RAM` (`28` bytes, 4-byte aligned).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RalState {
@@ -261,7 +258,7 @@ impl RalState {
     }
 }
 
-/// Snapshot of live ECU inputs sampled on each 10 ms tick for the RAL state machine.
+/// Live ECU inputs read on each 10 ms tick for the RAL state machine.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RalInputs {
     pub cruise_set: bool,
@@ -325,7 +322,7 @@ fn ral_trigger_pressed(trigger_mode: u8, inp: RalInputs) -> bool {
     }
 }
 
-/// Read RAL-owned fields individually (avoids wide volatile struct loads in `llvm-cbe`).
+/// Read RAL fields one by one so `llvm-cbe` doesn't emit a wide volatile struct load.
 #[inline]
 unsafe fn read_ral_state(state: *const MultiMapState) -> RalState {
     unsafe {
@@ -353,8 +350,8 @@ unsafe fn read_ral_state(state: *const MultiMapState) -> RalState {
     }
 }
 
-/// Write back RAL state fields owned by the 10 ms state machine (preserves `last_stock_tqi_slow`
-/// and `last_ign_applied` written by the torque/ignition hooks).
+/// Write back RAL fields owned by the 10 ms tick (leaves `last_stock_tqi_slow` and
+/// `last_ign_applied` alone since the torque/ignition hooks write those).
 #[inline]
 unsafe fn write_ral_step_state(state: *mut MultiMapState, r: &RalState) {
     unsafe {
@@ -378,7 +375,7 @@ unsafe fn write_ral_step_state(state: *mut MultiMapState, r: &RalState) {
     }
 }
 
-/// Snapshot of sanitized RAL calibrations read once per 10 ms state-machine tick.
+/// RAL calibration snapshot read once per 10 ms tick.
 #[derive(Clone, Copy)]
 struct RalStepConfig {
     enabled: bool,
@@ -410,7 +407,7 @@ struct RalStepConfig {
     mis_tail_ticks: u8,
 }
 
-/// Active-phase exit descriptor returned by `check_active_exit`.
+/// Exit reason and cooldown info from `check_active_exit`.
 #[derive(Clone, Copy)]
 struct RalExit {
     reason: u8,
@@ -438,7 +435,7 @@ impl RalExit {
     }
 }
 
-/// Read and sanitize all RAL calibration scalars for the active map slot via volatile loads.
+/// Read and clamp the active map's RAL calibration scalars.
 #[inline]
 unsafe fn read_ral_config(cal: *const MultiMapCal, active_map: u8) -> RalStepConfig {
     let map_idx = (active_map as usize).min(NUM_MAPS - 1);
@@ -750,13 +747,13 @@ fn step_ral_cooldown(r: &mut RalState) {
     }
 }
 
-/// Advance the 10 ms Rolling Antilag state machine and slow PI torque controller by one tick.
+/// Step the 10 ms rolling antilag state machine and slow PI torque controller.
 ///
 /// Returns `(suppress_stock_cruise, clear_wot_gate_now)`:
-/// - `suppress_stock_cruise`: `true` while RAL is active or ramping out so holding `SET`/`RES`
-///   never engages stock cruise control.
-/// - `clear_wot_gate_now`: `true` while `thr_cap_active != 0` so the cruise hook can also
-///   immediately clear `lv_prs_thr_sp_1_ena = 0` on the very first activation tick.
+/// - `suppress_stock_cruise`: `true` while active or ramping out so holding `SET`/`RES` doesn't
+///   engage stock cruise control.
+/// - `clear_wot_gate_now`: `true` while `thr_cap_active != 0` so the cruise hook can clear
+///   `lv_prs_thr_sp_1_ena` on the entry tick too.
 pub unsafe fn step_ral_state(
     state: *mut MultiMapState,
     cal: *const MultiMapCal,
@@ -877,13 +874,10 @@ pub const fn compute_ral_ign_target(
     sat_u8(floored)
 }
 
-// ============================================================================
-// Target-Generic Hook Runners
-// ============================================================================
+// Hook runners
 
-/// Target-generic `TQSP_Torque_coord` hook: records stock `tqi_sp_slow` and clamps
-/// `tqi_sp_slow = min(stock, ral.tqi_slow_cap)` while RAL throttle modulation is active.
-/// Never increases torque above stock and leaves `tqi_sp` (fast path) untouched.
+/// `TQSP_Torque_coord` hook: records stock `tqi_sp_slow` and clamps it to `ral.tqi_slow_cap`
+/// while RAL throttle modulation is active. Never raises torque above stock; `tqi_sp` is untouched.
 #[inline(always)]
 pub unsafe fn run_ral_tqsp<T: RollingAntilagSignals + RollingAntilagAsw>(
     state: *mut MultiMapState,
@@ -904,9 +898,8 @@ pub unsafe fn run_ral_tqsp<T: RollingAntilagSignals + RollingAntilagAsw>(
     }
 }
 
-/// Target-generic `thr_post` hook: clears Simos 18's forced-WOT override gate
-/// (`lv_prs_thr_sp_1_ena = 0`) while RAL throttle modulation is active so mooned
-/// `prs_im_sp_fast` / `tqi_sp_slow_wout_tra` never bypasses `tqi_sp_slow`.
+/// `thr_post` hook: clears `lv_prs_thr_sp_1_ena` while RAL throttle modulation is active so
+/// mooned `prs_im_sp_fast` / `tqi_sp_slow_wout_tra` can't bypass `tqi_sp_slow`.
 #[inline(always)]
 pub unsafe fn run_ral_thr_post<T: RollingAntilagSignals + RollingAntilagAsw>(
     state: *mut MultiMapState,
@@ -921,9 +914,8 @@ pub unsafe fn run_ral_thr_post<T: RollingAntilagSignals + RollingAntilagAsw>(
     }
 }
 
-/// Target-generic `IGSP_final_iga` hook (installed at both crank-sync and 10 ms call sites):
-/// applies EGT-compensated ATDC base retard + fast proportional RPM-error trim across all
-/// 4 cylinders (`iga_av[0..3]`), strictly retard-only (`<= stock_iga_av`).
+/// `IGSP_final_iga` hook (crank-sync and 10 ms call sites): applies EGT-based ATDC retard plus
+/// proportional RPM-error trim on `iga_av[0..3]`, retard-only (`<= stock_iga_av`).
 #[inline(always)]
 pub unsafe fn run_ral_iga<T: EngineSignals + RollingAntilagSignals + RollingAntilagAsw>(
     state: *mut MultiMapState,
@@ -970,8 +962,8 @@ pub unsafe fn run_ral_iga<T: EngineSignals + RollingAntilagSignals + RollingAnti
     }
 }
 
-/// Target-generic `MIS_inhibit` hook: holds `lv_inh_app_det_mis = 1` while RAL is active,
-/// ramping out, or within the post-release misfire inhibit tail.
+/// `MIS_inhibit` hook: holds `lv_inh_app_det_mis = 1` while RAL is active, ramping out,
+/// or in the post-release tail.
 #[inline(always)]
 pub unsafe fn run_ral_mis_inh<T: RollingAntilagSignals + RollingAntilagAsw>(
     state: *mut MultiMapState,
@@ -989,9 +981,8 @@ pub unsafe fn run_ral_mis_inh<T: RollingAntilagSignals + RollingAntilagAsw>(
     }
 }
 
-/// Target-generic MIL output task hook: drives `lv_mil` with the 2.5 Hz blink phase while RAL
-/// is active and MIL blinking is enabled. Stock MIL task immediately restores true lamp state
-/// once `mil_blink_active` clears.
+/// MIL task hook: blinks `lv_mil` at 2.5 Hz while RAL is active and blinking is enabled.
+/// The stock task restores the real lamp state once `mil_blink_active` clears.
 #[inline(always)]
 pub unsafe fn run_ral_mil<T: RollingAntilagSignals + RollingAntilagAsw>(
     state: *mut MultiMapState,

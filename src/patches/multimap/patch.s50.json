@@ -1037,7 +1037,7 @@
       "min": 1000,
       "max": 3500,
       "x_axis": "ral_boost_rpm_axis",
-      "description": "Pre-throttle boost setpoint during rolling antilag (clamped <= active map ceiling). On mooned-PR max-boost tunes this directly sets the RAL boost target \u2014 keep conservative at lower RPM to avoid compressor surge."
+      "description": "Pre-throttle boost setpoint during rolling antilag (clamped <= active map ceiling). On mooned-PR max-boost tunes this directly sets the RAL boost target; keep conservative at lower RPM to avoid compressor surge."
     },
     {
       "id": "ral_ign_egt_axis",

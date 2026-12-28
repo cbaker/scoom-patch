@@ -1,29 +1,28 @@
-//! Clean-room `cop_off` patch for Continental Simos 18 / 18.10.
+//! `cop_off` patch for Simos 18 / 18.10.
 //!
-//! Removes torque-based Catalyst Overheating Prevention (`tqi_teg_max_cop`) — and on Simos 18.10
-//! particulate-filter overheating prevention (`tqi_teg_max_cop_pf_gsl`) — from the exhaust OHP
-//! torque-limit coordinator (`tqi_max_ohp`), while leaving turbine overheating protection
-//! (`tqi_teg_max_tur`) and fuel-enrichment OHP (`lamb_ohp`) intact.
+//! Drops torque-based Catalyst Overheating Prevention (`tqi_teg_max_cop`), and on Simos 18.10
+//! particulate-filter overheating prevention (`tqi_teg_max_cop_pf_gsl`), from the exhaust OHP
+//! torque-limit coordinator (`tqi_max_ohp`). Turbine overheating protection (`tqi_teg_max_tur`)
+//! and fuel-enrichment OHP (`lamb_ohp`) stay active.
 //!
 //! ## Why this matters on Simos 18.1 (`SC800S50`)
 //!
 //! In `EXTC_Torque_based_catalyst_overheating_prevention` (`0x808EAD58`), `pow_max_cop` (`u16` at
-//! `0xD0016E8C`, scaling `1 / 149.207754 kW/LSB`) saturates at `65535` = `439.22 kW` (~589
-//! indicated hp). Even when `lv_tqi_cop == 0`, the firmware unconditionally converts `pow_max_cop`
-//! into an indicated torque ceiling `tqi_teg_max_cop = (pow_max_cop * 64) / n_32`, which falls
-//! below `1023.97 Nm` above `4096 RPM` and clamps `tqi_max_ohp -> tqi_pow_max -> tqi_sp_slow ->
-//! m_air_cyl_sp`.
+//! `0xD0016E8C`, scaling `1 / 149.207754 kW/LSB`) tops out at `65535` = `439.22 kW` (~589
+//! indicated hp). Even when `lv_tqi_cop == 0`, the firmware still computes
+//! `tqi_teg_max_cop = (pow_max_cop * 64) / n_32`, which dips below `1023.97 Nm` above `4096 RPM`
+//! and clamps `tqi_max_ohp -> tqi_pow_max -> tqi_sp_slow -> m_air_cyl_sp`.
 //!
-//! On Simos 18.10 (`SCGA050`), `pow_max_cop` (`0xD0008C48`) uses a wider `1 / 50 kW/LSB` scaling
-//! (`1310.7 kW` max), and the OHP coordinator additionally `min`-clamps against GPF COP
-//! (`tqi_teg_max_cop_pf_gsl` at `0xB000AFAA`).
+//! On Simos 18.10 (`SCGA050`), `pow_max_cop` (`0xD0008C48`) uses `1 / 50 kW/LSB` (`1310.7 kW`
+//! max), and the OHP coordinator also `min`-clamps against GPF COP (`tqi_teg_max_cop_pf_gsl` at
+//! `0xB000AFAA`).
 //!
 //! ## Hook sites (`kind: "j"`)
 //!
-//! Both targets have a single-caller leaf OHP coordinator with zero stack frame adjustment.
-//! Replacing the first torque-limit load with a `j` hook preserves `%a11` so returning from
-//! [`scoom_cop_off_ohp_limit`] returns directly to the coordinator's caller while leaving the
-//! preceding `lv_tqi_ohp` flag computation untouched.
+//! Both targets use a single-caller leaf OHP coordinator with no stack adjustment. Replacing the
+//! first torque-limit load with a `j` preserves `%a11`, so returning from
+//! [`scoom_cop_off_ohp_limit`] returns straight to the caller while leaving the earlier
+//! `lv_tqi_ohp` flag logic untouched.
 //!
 //! | Target | Coordinator | Hook Site | `tqi_teg_max_tur` | `tqi_max_ohp` |
 //! | :--- | :--- | :--- | :--- | :--- |
@@ -35,20 +34,20 @@
 use simos18::signals::OhpTorqueLimit;
 use simos18::targets::ActiveTarget;
 
-/// Select the combined exhaust OHP torque limit, bypassing catalyst/GPF COP limits.
+/// Picks the OHP torque limit without catalyst/GPF COP limits.
 #[inline(always)]
 pub const fn select_ohp_torque_limit(tqi_teg_max_tur: u16) -> u16 {
     tqi_teg_max_tur
 }
 
-/// Target-generic OHP torque-limit update passing `tqi_teg_max_tur` straight to `tqi_max_ohp`.
+/// Copies `tqi_teg_max_tur` straight to `tqi_max_ohp`.
 #[inline(always)]
 pub unsafe fn run_cop_off<T: OhpTorqueLimit>() {
     let tur_limit = unsafe { T::read_tqi_teg_max_tur() };
     unsafe { T::write_tqi_max_ohp(select_ohp_torque_limit(tur_limit)) };
 }
 
-/// TriCore `extern "C"` hook entry point replacing the COP `ld.hu` in the OHP coordinator.
+/// Hook entry point replacing the COP `ld.hu` in the OHP coordinator.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn scoom_cop_off_ohp_limit() {
     unsafe { run_cop_off::<ActiveTarget>() };
