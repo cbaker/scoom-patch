@@ -1,0 +1,17 @@
+{
+  "name": "cbrick_a05",
+  "sw_id": "SCGA050",
+  "stock": "firmware/stock/8V0906259Q__0002.bin",
+  "code_cave": {
+    "address": "0x80818D00",
+    "max_size": "0x1000"
+  },
+  "hooks": [
+    {
+      "enabled": true,
+      "address": "0x80801A3C",
+      "kind": "call",
+      "target_symbol": "scoom_cbrick_validate_blocks"
+    }
+  ]
+}

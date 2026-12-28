@@ -1,0 +1,17 @@
+{
+  "name": "cbrick_s50",
+  "sw_id": "SC800S50",
+  "stock": "firmware/stock/5G0906259L__0002.bin",
+  "code_cave": {
+    "address": "0x80036E00",
+    "max_size": "0x1000"
+  },
+  "hooks": [
+    {
+      "enabled": true,
+      "address": "0x8001E58C",
+      "kind": "call",
+      "target_symbol": "scoom_cbrick_validate_blocks"
+    }
+  ]
+}

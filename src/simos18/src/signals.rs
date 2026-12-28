@@ -173,6 +173,11 @@ pub type NvmLoadFn = unsafe extern "C" fn(nvm_buf: *const u16);
 /// Stock NVM store callback (`a4 = nvm_block_buf: *mut u16`).
 pub type NvmStoreFn = unsafe extern "C" fn(nvm_buf: *mut u16);
 
+/// Stock CBOOT application/calibration block-validation routine function pointer type.
+///
+/// TriCore EABI: `(d4 = boot_arg: u32) -> u32 in d2` (`1` = all blocks valid, `0` = invalid).
+pub type CbootValidateBlocksFn = unsafe extern "C" fn(boot_arg: u32) -> u32;
+
 /// Core engine operating-point RAM signals shared across Simos 18 & 18.10 ASWs.
 ///
 /// Whether a box stores these in `DSPR` (`0xD001xxxx` on Simos 18.1 `S50`) or
@@ -547,6 +552,36 @@ pub trait RollingAntilagAsw {
     unsafe fn call_stock_mil_task() {
         let f: VoidTaskFn = unsafe { core::mem::transmute(Self::STOCK_MIL_TASK_ADDR) };
         unsafe { f() };
+    }
+}
+
+/// Verified CBOOT persistent reset-status RAM and block-validation hook contract
+/// used by `cbrick` (anti-brick crash-recovery).
+pub trait CbootRecovery {
+    /// Persistent reset-reason byte in uncached LMU RAM (`0xB000003D` on `S50`,
+    /// offset `+5` of the `0xB0000038` boot-shared reset-info struct).
+    ///
+    /// Values `< FATAL_RESET_MIN` (`0xA4`) represent normal/intentional resets
+    /// (`0x02` cleared, `0x12` cold/POR, `0xA2` controlled SW reset such as UDS
+    /// programming session). Values `>= FATAL_RESET_MIN` represent abnormal/fatal
+    /// resets (`0xA4` CPU trap, `0xA5` HW/SCU/watchdog trap, `0xA6`/`0xA7`/`0xF0`
+    /// fatal resets).
+    const RESET_REASON: RoRamVar<u8>;
+    /// Minimum `RESET_REASON` value treated as a fatal/crash reset (`0xA4` = `164`).
+    const FATAL_RESET_MIN: u8;
+    /// Verified PFLASH entry point of stock CBOOT block-validation routine (`0x8001E9C4` on `S50`).
+    const STOCK_CBOOT_VALIDATE_BLOCKS_ADDR: usize;
+
+    #[inline(always)]
+    unsafe fn read_reset_reason() -> u8 {
+        unsafe { Self::RESET_REASON.read() }
+    }
+
+    #[inline(always)]
+    unsafe fn call_stock_cboot_validate_blocks(boot_arg: u32) -> u32 {
+        let f: CbootValidateBlocksFn =
+            unsafe { core::mem::transmute(Self::STOCK_CBOOT_VALIDATE_BLOCKS_ADDR) };
+        unsafe { f(boot_arg) }
     }
 }
 
