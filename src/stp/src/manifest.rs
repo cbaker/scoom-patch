@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use crate::caldef::{CalDataType, CalDefKind};
-use crate::cave::{DEFAULT_PATCH_RAM_LENGTH, DEFAULT_PATCH_RAM_ORIGIN};
+use crate::cave::{DEFAULT_PATCH_RAM_LENGTH, DEFAULT_PATCH_RAM_ORIGIN, validate_patch_ram};
 
 /// Cave placement policy in `patch.<target>.json`.
 ///
@@ -413,6 +413,7 @@ fn parse_ram_spec(obj: &HashMap<String, JsonVal>, key: &str) -> Result<RamSpec, 
         Some(v) => v.as_u32()?,
         None => DEFAULT_PATCH_RAM_LENGTH,
     };
+    validate_patch_ram(address, max_size.max(1))?;
     Ok(RamSpec { address, max_size })
 }
 
@@ -786,5 +787,41 @@ mod tests {
             m.cal_defs[1].y_axis,
             Some(AxisSpecManifest::Inline { offset: 0x22, .. })
         ));
+    }
+
+    #[test]
+    fn rejects_reserved_simostools_vw_flash_patch_ram() {
+        let bad_uncached = r#"{
+            "name": "bad_ram",
+            "sw_id": "SC800S50",
+            "patch_ram": { "address": "0xB001E700", "max_size": "0x100" }
+        }"#;
+        let err = parse_manifest_str(bad_uncached).unwrap_err();
+        assert!(err.contains("SIMOSTOOLS_VW_FLASH_HSL"), "got: {err}");
+
+        let bad_zero_size = r#"{
+            "name": "bad_ram_zero",
+            "sw_id": "SC800S50",
+            "patch_ram": { "address": "0xB001E700", "max_size": "0x0" }
+        }"#;
+        let err = parse_manifest_str(bad_zero_size).unwrap_err();
+        assert!(err.contains("SIMOSTOOLS_VW_FLASH_HSL"), "got: {err}");
+
+        let bad_cached = r#"{
+            "name": "bad_ram_cached",
+            "sw_id": "SCGA050",
+            "patch_ram": { "address": "0x9001E800", "max_size": "0x100" }
+        }"#;
+        let err = parse_manifest_str(bad_cached).unwrap_err();
+        assert!(err.contains("SIMOSTOOLS_VW_FLASH_HSL_CACHED"), "got: {err}");
+
+        let ok_multimap = r#"{
+            "name": "ok_ram",
+            "sw_id": "SC800S50",
+            "patch_ram": { "address": "0xD000F900", "max_size": "0x0300" }
+        }"#;
+        let m = parse_manifest_str(ok_multimap).unwrap();
+        assert_eq!(m.patch_ram.address, 0xD000_F900);
+        assert_eq!(m.patch_ram.max_size, 0x0300);
     }
 }
