@@ -585,6 +585,27 @@ pub trait CbootRecovery {
     }
 }
 
+/// Verified exhaust-overheating-prevention (OHP) torque-limit RAM variables used by `cop_off`.
+///
+/// The stock OHP coordinator combines turbine protection (`tqi_teg_max_tur`) with catalyst
+/// (and on Simos 18.10, particulate-filter) overheating protection into `tqi_max_ohp`.
+pub trait OhpTorqueLimit {
+    /// `tqi_teg_max_tur` (`u16`) — Indicated torque limit due to turbine overheating prevention (`Nm = raw / 32`).
+    const TQI_TEG_MAX_TUR: RoRamVar<u16>;
+    /// `tqi_max_ohp` (`u16`) — Combined exhaust-component OHP indicated torque limit (`Nm = raw / 32`).
+    const TQI_MAX_OHP: RwRamVar<u16>;
+
+    #[inline(always)]
+    unsafe fn read_tqi_teg_max_tur() -> u16 {
+        unsafe { Self::TQI_TEG_MAX_TUR.read() }
+    }
+
+    #[inline(always)]
+    unsafe fn write_tqi_max_ohp(raw_tqi: u16) {
+        unsafe { Self::TQI_MAX_OHP.write(raw_tqi) };
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

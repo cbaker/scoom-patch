@@ -1,0 +1,13 @@
+{
+  "name": "cop_off_a05",
+  "sw_id": "SCGA050",
+  "stock": "firmware/stock/8V0906259Q__0002.bin",
+  "hooks": [
+    {
+      "enabled": true,
+      "address": "0x808FE62A",
+      "kind": "j",
+      "target_symbol": "scoom_cop_off_ohp_limit"
+    }
+  ]
+}

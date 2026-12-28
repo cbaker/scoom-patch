@@ -120,8 +120,8 @@ CBE_FILE_REL="build/${PATCH_NAME}/${PATCH_NAME}.cbe.c"
 LL_FILE_REL="build/${PATCH_NAME}/${PATCH_NAME}.ll"
 BC_FILE_REL="build/${PATCH_NAME}/${PATCH_NAME}.bc"
 
-# Lower LLVM 21+ `freeze` instructions before invoking `llvm-cbe` (`JuliaHubOSS/llvm-cbe`
-# does not lower `FreezeInst` and otherwise stalls when SimplifyCFG folds multi-selects).
+# Lower LLVM 21+ `freeze` instructions and strip LLVM 22+ `target_mem*` memory
+# locations before invoking `llvm-cbe` (`JuliaHubOSS/llvm-cbe` does not parse them).
 if [[ -f "${REPO_ROOT}/${LL_FILE_REL}" ]]; then
     python3 - "${REPO_ROOT}/${LL_FILE_REL}" <<'PY'
 import pathlib, re, sys
@@ -129,6 +129,15 @@ ll_path = pathlib.Path(sys.argv[1])
 ll_src = ll_path.read_text(encoding="utf-8")
 ll_src = re.sub(r"=\s*freeze\s+(i\d+)\s+([^\s,]+)", r"= or \1 \2, 0", ll_src)
 ll_src = re.sub(r"=\s*freeze\s+ptr\s+([^\s,]+)", r"= select i1 true, ptr \1, ptr null", ll_src)
+
+
+def strip_target_mem(m: re.Match) -> str:
+    parts = [p.strip() for p in m.group(1).split(",")]
+    kept = [p for p in parts if p and not re.match(r"^target_mem\d*\s*:", p)]
+    return f"memory({', '.join(kept)})" if kept else ""
+
+
+ll_src = re.sub(r"\bmemory\(([^)]*)\)", strip_target_mem, ll_src)
 ll_path.write_text(ll_src, encoding="utf-8")
 PY
     run_tricore_tool llvm-cbe "${LL_FILE_REL}" -o "${CBE_FILE_REL}"

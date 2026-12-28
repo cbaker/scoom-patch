@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "src/simos18",
     "src/patches/cbrick",
+    "src/patches/cop_off",
     "src/patches/multimap",
     "src/patches/immo_off",
     "src/patches/swg",
