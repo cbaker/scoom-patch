@@ -20,9 +20,11 @@
 
 use crate::cal::{MultiMapCal, MultiMapState, NUM_MAPS, ensure_state_initialized};
 use core::ptr::{read_volatile, write_volatile};
+pub use simos18::cal::{blend_u8_min_q8 as blend_ign_retard_q8, blend_u16_q8};
 use simos18::cal::{
-    clamp_i16, lookup_1d_u16_to_u8_volatile, lookup_1d_u16_volatile, sat_i16, sat_u8,
+    clamp_i16, lookup_1d_u16_to_u8_volatile, lookup_1d_u16_volatile, ramp_step_q8, sat_i16, sat_u8,
 };
+pub use simos18::cal::{blend_u8_min_q8 as blend_ign_retard_q8, blend_u16_q8};
 use simos18::signals::{EngineSignals, RollingAntilagAsw, RollingAntilagSignals};
 
 /// Number of breakpoints in the RAL boost-target-vs-RPM 1D curve.
@@ -306,52 +308,12 @@ pub(crate) unsafe fn reset_ral_state(state: *mut MultiMapState) {
 }
 
 #[inline(always)]
-const fn ramp_step_for_ticks(ticks: u8) -> u8 {
-    if ticks == 0 {
-        255
-    } else {
-        let step = 255u16 / (ticks as u16);
-        if step == 0 { 1 } else { step as u8 }
-    }
-}
-
-#[inline(always)]
 const fn slew_nm_per_sec_to_raw_per_10ms(nm_per_sec: u16) -> i32 {
     if nm_per_sec == 0 {
         i32::MAX
     } else {
         let step = ((nm_per_sec as i32) * 32) / 100;
         if step < 1 { 1 } else { step }
-    }
-}
-
-/// Division-free Q8 (`0..=255`) blend from `stock` toward `target` (exact at `0` and `255`).
-#[inline(always)]
-pub const fn blend_u16_q8(stock: u16, target: u16, weight: u8) -> u16 {
-    if weight == 0 {
-        stock
-    } else if weight == 255 {
-        target
-    } else if target >= stock {
-        let diff = (target - stock) as u32;
-        stock + (((diff * (weight as u32)) + 128) >> 8) as u16
-    } else {
-        let diff = (stock - target) as u32;
-        stock - (((diff * (weight as u32)) + 128) >> 8) as u16
-    }
-}
-
-/// Division-free Q8 (`0..=255`) retard-only blend for ignition angle (`target < stock`).
-#[inline(always)]
-pub const fn blend_ign_retard_q8(stock: u8, target: u8, weight: u8) -> u8 {
-    if weight == 0 || target >= stock {
-        stock
-    } else if weight == 255 {
-        target
-    } else {
-        let diff = (stock - target) as u32;
-        let pull = (((diff * (weight as u32)) + 128) >> 8) as u8;
-        stock.saturating_sub(pull)
     }
 }
 
@@ -417,18 +379,375 @@ unsafe fn write_ral_step_state(state: *mut MultiMapState, r: &RalState) {
     }
 }
 
+/// Snapshot of sanitized RAL calibrations read once per 10 ms state-machine tick.
+#[derive(Clone, Copy)]
+struct RalStepConfig {
+    enabled: bool,
+    trigger_mode: u8,
+    mil_blink_en: bool,
+    min_pedal_enter: u16,
+    min_pedal_hold: u16,
+    min_rpm: u16,
+    max_rpm: u16,
+    overspeed_abort_rpm: u16,
+    max_egt_abort: u16,
+    max_duration_ticks: u16,
+    cooldown_ticks: u16,
+    min_speed_kph: u8,
+    max_speed_kph: u8,
+    min_oil_temp: u8,
+    min_coolant_temp: u8,
+    min_tqi: i16,
+    max_tqi: i16,
+    init_tqi_floor: i16,
+    tqi_kp: u16,
+    tqi_ki: u16,
+    rpm_deadband: i32,
+    slew_down: i32,
+    slew_up: i32,
+    release_slew_cfg: u16,
+    ramp_in_step: u8,
+    ramp_out_step: u8,
+    mis_tail_ticks: u8,
+}
+
+/// Active-phase exit descriptor returned by `check_active_exit`.
+#[derive(Clone, Copy)]
+struct RalExit {
+    reason: u8,
+    cooldown_ticks: u16,
+    require_release: bool,
+}
+
+impl RalExit {
+    #[inline(always)]
+    const fn immediate(reason: u8, require_release: bool) -> Self {
+        Self {
+            reason,
+            cooldown_ticks: 0,
+            require_release,
+        }
+    }
+
+    #[inline(always)]
+    const fn with_cooldown(reason: u8, cooldown_ticks: u16) -> Self {
+        Self {
+            reason,
+            cooldown_ticks,
+            require_release: true,
+        }
+    }
+}
+
+/// Read and sanitize all RAL calibration scalars for the active map slot via volatile loads.
 #[inline]
-fn begin_ramp_out(r: &mut RalState, reason: u8, start_cooldown_ticks: u16, require_release: bool) {
-    r.phase = RAL_PHASE_RAMP_OUT;
-    r.abort_reason = reason;
+unsafe fn read_ral_config(cal: *const MultiMapCal, active_map: u8) -> RalStepConfig {
+    let map_idx = (active_map as usize).min(NUM_MAPS - 1);
+    unsafe {
+        let min_tqi = read_volatile(&raw const (*cal).ral.min_tqi_slow).max(0);
+        let max_tqi = read_volatile(&raw const (*cal).ral.max_tqi_slow).max(min_tqi);
+        let init_tqi_floor = clamp_i16(
+            read_volatile(&raw const (*cal).ral.init_tqi_slow),
+            min_tqi,
+            max_tqi,
+        );
+
+        RalStepConfig {
+            enabled: read_volatile((&raw const (*cal).ral.map_enables[0]).add(map_idx)) != 0,
+            trigger_mode: read_volatile(&raw const (*cal).ral.trigger_mode),
+            mil_blink_en: read_volatile(&raw const (*cal).ral.mil_blink_enable) != 0,
+            min_pedal_enter: read_volatile(&raw const (*cal).ral.min_pedal_enter),
+            min_pedal_hold: read_volatile(&raw const (*cal).ral.min_pedal_hold),
+            min_rpm: read_volatile(&raw const (*cal).ral.min_rpm),
+            max_rpm: read_volatile(&raw const (*cal).ral.max_rpm),
+            overspeed_abort_rpm: read_volatile(&raw const (*cal).ral.overspeed_abort_rpm),
+            max_egt_abort: read_volatile(&raw const (*cal).ral.max_egt_abort),
+            max_duration_ticks: read_volatile(&raw const (*cal).ral.max_duration_ticks),
+            cooldown_ticks: read_volatile(&raw const (*cal).ral.cooldown_ticks),
+            min_speed_kph: read_volatile(&raw const (*cal).ral.min_speed_kph),
+            max_speed_kph: read_volatile(&raw const (*cal).ral.max_speed_kph),
+            min_oil_temp: read_volatile(&raw const (*cal).ral.min_oil_temp),
+            min_coolant_temp: read_volatile(&raw const (*cal).ral.min_coolant_temp),
+            min_tqi,
+            max_tqi,
+            init_tqi_floor,
+            tqi_kp: read_volatile(&raw const (*cal).ral.tqi_kp),
+            tqi_ki: read_volatile(&raw const (*cal).ral.tqi_ki),
+            rpm_deadband: read_volatile(&raw const (*cal).ral.rpm_deadband) as i32,
+            slew_down: slew_nm_per_sec_to_raw_per_10ms(read_volatile(
+                &raw const (*cal).ral.tqi_slew_down,
+            )),
+            slew_up: slew_nm_per_sec_to_raw_per_10ms(read_volatile(
+                &raw const (*cal).ral.tqi_slew_up,
+            )),
+            release_slew_cfg: read_volatile(&raw const (*cal).ral.tqi_release_slew),
+            ramp_in_step: ramp_step_q8(read_volatile(&raw const (*cal).ral.ramp_in_ticks)),
+            ramp_out_step: ramp_step_q8(read_volatile(&raw const (*cal).ral.ramp_out_ticks)),
+            mis_tail_ticks: read_volatile(&raw const (*cal).ral.mis_tail_ticks),
+        }
+    }
+}
+
+#[inline(always)]
+fn clear_mil_blink(r: &mut RalState) {
     r.mil_blink_active = 0;
     r.mil_blink_phase = 0;
     r.mil_blink_div = 0;
-    if start_cooldown_ticks > 0 {
-        r.cooldown_ticks = start_cooldown_ticks;
+}
+
+#[inline]
+fn step_mil_blink(r: &mut RalState, enabled: bool) {
+    if !enabled {
+        clear_mil_blink(r);
+        return;
     }
-    if require_release {
+    r.mil_blink_active = 1;
+    r.mil_blink_div = r.mil_blink_div.saturating_add(1);
+    if r.mil_blink_div >= RAL_MIL_BLINK_HALF_PERIOD_TICKS {
+        r.mil_blink_div = 0;
+        r.mil_blink_phase = if r.mil_blink_phase == 0 { 1 } else { 0 };
+    }
+}
+
+#[inline(always)]
+fn effective_torque_ceiling(r: &RalState, max_tqi: i16) -> i16 {
+    let stock_slow = r.last_stock_tqi_slow.max(0);
+    if stock_slow > 0 {
+        max_tqi.min(stock_slow)
+    } else {
+        max_tqi
+    }
+}
+
+#[inline]
+fn update_button_lockout(r: &mut RalState, trigger: bool, menu_active: bool) {
+    // Clear lockout only once the trigger button has been released.
+    if !trigger {
+        r.button_lockout = 0;
+    }
+    // If map-select menu is open (or just confirmed with SET), lock out trigger until released.
+    if menu_active && trigger {
         r.button_lockout = 1;
+    }
+}
+
+#[inline]
+fn update_rpm_filter(r: &mut RalState, rpm_n: u16) {
+    if r.n_filt_init == 0 {
+        r.n_filt = rpm_n;
+        r.n_filt_init = 1;
+    } else {
+        let diff = (rpm_n as i32) - (r.n_filt as i32);
+        r.n_filt = ((r.n_filt as i32) + (diff / 4)) as u16;
+    }
+}
+
+#[inline]
+fn begin_ramp_out(r: &mut RalState, exit: RalExit) {
+    r.phase = RAL_PHASE_RAMP_OUT;
+    r.abort_reason = exit.reason;
+    clear_mil_blink(r);
+    if exit.cooldown_ticks > 0 {
+        r.cooldown_ticks = exit.cooldown_ticks;
+    }
+    if exit.require_release {
+        r.button_lockout = 1;
+    }
+}
+
+#[inline]
+fn can_enter_ral(r: &RalState, cfg: &RalStepConfig, inp: RalInputs, trigger: bool) -> bool {
+    let clutch_abort = inp.is_manual_trans && inp.clutch_pressed;
+    let speed_ok = inp.speed_kph >= cfg.min_speed_kph && inp.speed_kph <= cfg.max_speed_kph;
+    let rpm_ok = inp.rpm_n >= cfg.min_rpm && inp.rpm_n <= cfg.max_rpm;
+    let temps_ok = inp.oil_temp >= cfg.min_oil_temp
+        && inp.coolant_temp >= cfg.min_coolant_temp
+        && inp.egt_tur_up < cfg.max_egt_abort;
+
+    cfg.enabled
+        && trigger
+        && r.button_lockout == 0
+        && !inp.menu_active
+        && !inp.brake_pressed
+        && !clutch_abort
+        && inp.gear >= 1
+        && inp.pedal_pv_av_h >= cfg.min_pedal_enter
+        && speed_ok
+        && rpm_ok
+        && temps_ok
+}
+
+#[inline]
+fn step_ral_idle(r: &mut RalState, cfg: &RalStepConfig, inp: RalInputs, trigger: bool) {
+    r.ramp_weight = 0;
+    r.thr_cap_active = 0;
+    r.active_ticks = 0;
+    clear_mil_blink(r);
+
+    if !can_enter_ral(r, cfg, inp, trigger) {
+        return;
+    }
+
+    r.phase = RAL_PHASE_ACTIVE;
+    r.target_rpm = r.n_filt.clamp(cfg.min_rpm, cfg.max_rpm);
+    r.active_ticks = 0;
+    r.abort_reason = RAL_EXIT_NONE_OR_BUTTON;
+
+    // Bumpless entry using physical cylinder torque (`tqi_bas`), immune to
+    // mooned 800-1023 Nm driver/clutch torque requests on max-boost tunes.
+    let base_start = clamp_i16(inp.tqi_bas, cfg.init_tqi_floor, cfg.max_tqi);
+    let start_tqi = base_start.min(effective_torque_ceiling(r, cfg.max_tqi));
+    r.tqi_slow_cap = start_tqi;
+    r.tqi_i_acc = (start_tqi as i32) * 100;
+    r.thr_cap_active = 1;
+    r.ramp_weight = cfg.ramp_in_step;
+    r.mis_tail_ticks = cfg.mis_tail_ticks;
+
+    if cfg.mil_blink_en {
+        r.mil_blink_active = 1;
+        r.mil_blink_phase = 1;
+        r.mil_blink_div = 0;
+    }
+}
+
+/// Evaluate active-phase abort and normal exit conditions in priority order.
+#[inline]
+fn check_active_exit(
+    r: &RalState,
+    cfg: &RalStepConfig,
+    inp: RalInputs,
+    trigger: bool,
+) -> Option<RalExit> {
+    let clutch_abort = inp.is_manual_trans && inp.clutch_pressed;
+    let overspeed_limit = r.target_rpm.saturating_add(cfg.overspeed_abort_rpm);
+    let max_rpm_hard = cfg.max_rpm.saturating_add(300);
+
+    if !cfg.enabled || inp.menu_active || inp.gear == 0 {
+        Some(RalExit::immediate(RAL_EXIT_GEAR_OR_MENU, true))
+    } else if inp.brake_pressed {
+        Some(RalExit::immediate(RAL_EXIT_BRAKE, true))
+    } else if clutch_abort {
+        Some(RalExit::immediate(RAL_EXIT_CLUTCH, true))
+    } else if inp.egt_tur_up >= cfg.max_egt_abort {
+        Some(RalExit::with_cooldown(RAL_EXIT_EGT, cfg.cooldown_ticks))
+    } else if inp.rpm_n > overspeed_limit || inp.rpm_n > max_rpm_hard {
+        Some(RalExit::with_cooldown(
+            RAL_EXIT_OVERSPEED,
+            cfg.cooldown_ticks,
+        ))
+    } else if inp.speed_kph < cfg.min_speed_kph || inp.speed_kph > cfg.max_speed_kph {
+        Some(RalExit::immediate(RAL_EXIT_SPEED, true))
+    } else if inp.pedal_pv_av_h < cfg.min_pedal_hold {
+        Some(RalExit::immediate(RAL_EXIT_PEDAL_LIFT, false))
+    } else if !trigger {
+        Some(RalExit::immediate(RAL_EXIT_NONE_OR_BUTTON, false))
+    } else if cfg.max_duration_ticks > 0 && r.active_ticks >= cfg.max_duration_ticks {
+        Some(RalExit::with_cooldown(RAL_EXIT_TIMEOUT, cfg.cooldown_ticks))
+    } else {
+        None
+    }
+}
+
+/// Advance the 10 ms slow PI throttle torque cap (`tqi_sp_slow`) with deadband,
+/// conditional-integration anti-windup, and asymmetric slew-rate limiting.
+#[inline]
+fn step_slow_pi_controller(r: &mut RalState, cfg: &RalStepConfig, rpm_n: u16) {
+    // Positive error => engine speed below target => request more torque/air.
+    let rpm_err = (r.target_rpm as i32) - (rpm_n as i32);
+    let p_term = (rpm_err * (cfg.tqi_kp as i32) * 32) / 100;
+
+    let i_err = if rpm_err > cfg.rpm_deadband {
+        rpm_err - cfg.rpm_deadband
+    } else if rpm_err < -cfg.rpm_deadband {
+        rpm_err + cfg.rpm_deadband
+    } else {
+        0
+    };
+    let i_delta = (i_err * (cfg.tqi_ki as i32) * 32) / 100;
+
+    let eff_max = effective_torque_ceiling(r, cfg.max_tqi);
+    let allow_i = if i_delta > 0 {
+        r.tqi_slow_cap < eff_max
+    } else if i_delta < 0 {
+        r.tqi_slow_cap > cfg.min_tqi
+    } else {
+        false
+    };
+    if allow_i {
+        let i_min = (cfg.min_tqi as i32) * 100;
+        let i_max = (cfg.max_tqi as i32) * 100;
+        r.tqi_i_acc = r.tqi_i_acc.saturating_add(i_delta).clamp(i_min, i_max);
+    }
+
+    let pi_cmd = ((r.tqi_i_acc / 100) + p_term).clamp(cfg.min_tqi as i32, cfg.max_tqi as i32);
+    let delta = (pi_cmd - (r.tqi_slow_cap as i32)).clamp(-cfg.slew_down, cfg.slew_up);
+    r.tqi_slow_cap = sat_i16((r.tqi_slow_cap as i32) + delta);
+}
+
+#[inline]
+fn step_ral_active(r: &mut RalState, cfg: &RalStepConfig, inp: RalInputs, trigger: bool) {
+    if let Some(exit) = check_active_exit(r, cfg, inp, trigger) {
+        begin_ramp_out(r, exit);
+        return;
+    }
+
+    r.active_ticks = r.active_ticks.saturating_add(1);
+    r.ramp_weight = r.ramp_weight.saturating_add(cfg.ramp_in_step);
+    r.thr_cap_active = 1;
+    r.mis_tail_ticks = cfg.mis_tail_ticks;
+
+    step_mil_blink(r, cfg.mil_blink_en);
+    step_slow_pi_controller(r, cfg, inp.rpm_n);
+}
+
+/// Fast throttle release: slew up to `max_tqi_slow` (or stock) then immediately unlock
+/// both `tqi_sp_slow` and `lv_prs_thr_sp_1_ena` so WOT snaps cleanly even on mooned tunes.
+#[inline]
+fn step_throttle_release(r: &mut RalState, cfg: &RalStepConfig) {
+    if r.thr_cap_active == 0 {
+        return;
+    }
+    if cfg.release_slew_cfg == 0 {
+        r.thr_cap_active = 0;
+        return;
+    }
+    let step = slew_nm_per_sec_to_raw_per_10ms(cfg.release_slew_cfg);
+    let unlock_target = effective_torque_ceiling(r, cfg.max_tqi);
+    let next = (r.tqi_slow_cap as i32).saturating_add(step);
+    if next >= unlock_target as i32 {
+        r.tqi_slow_cap = unlock_target;
+        r.thr_cap_active = 0;
+    } else {
+        r.tqi_slow_cap = sat_i16(next);
+    }
+}
+
+#[inline]
+fn step_ral_ramp_out(r: &mut RalState, cfg: &RalStepConfig) {
+    clear_mil_blink(r);
+    step_throttle_release(r, cfg);
+
+    // Smooth ignition & boost blend back to normal map targets.
+    r.ramp_weight = r.ramp_weight.saturating_sub(cfg.ramp_out_step);
+
+    if r.ramp_weight == 0 && r.thr_cap_active == 0 {
+        r.mis_tail_ticks = cfg.mis_tail_ticks;
+        r.phase = if r.cooldown_ticks > 0 {
+            RAL_PHASE_COOLDOWN
+        } else {
+            RAL_PHASE_IDLE
+        };
+    }
+}
+
+#[inline]
+fn step_ral_cooldown(r: &mut RalState) {
+    r.ramp_weight = 0;
+    r.thr_cap_active = 0;
+    clear_mil_blink(r);
+    r.cooldown_ticks = r.cooldown_ticks.saturating_sub(1);
+    if r.cooldown_ticks == 0 {
+        r.phase = RAL_PHASE_IDLE;
     }
 }
 
@@ -445,73 +764,15 @@ pub unsafe fn step_ral_state(
     inp: RalInputs,
 ) -> (bool, bool) {
     let (active_map, _) = unsafe { ensure_state_initialized(state, cal) };
-    let map_idx = (active_map as usize).min(NUM_MAPS - 1);
-
-    let ral_enabled =
-        unsafe { read_volatile((&raw const (*cal).ral.map_enables[0]).add(map_idx)) } != 0;
-    let trigger_mode = unsafe { read_volatile(&raw const (*cal).ral.trigger_mode) };
-    let mil_blink_en = unsafe { read_volatile(&raw const (*cal).ral.mil_blink_enable) } != 0;
-
-    let min_pedal_enter = unsafe { read_volatile(&raw const (*cal).ral.min_pedal_enter) };
-    let min_pedal_hold = unsafe { read_volatile(&raw const (*cal).ral.min_pedal_hold) };
-    let min_rpm = unsafe { read_volatile(&raw const (*cal).ral.min_rpm) };
-    let max_rpm = unsafe { read_volatile(&raw const (*cal).ral.max_rpm) };
-    let overspeed_abort = unsafe { read_volatile(&raw const (*cal).ral.overspeed_abort_rpm) };
-    let max_egt_abort = unsafe { read_volatile(&raw const (*cal).ral.max_egt_abort) };
-    let max_duration = unsafe { read_volatile(&raw const (*cal).ral.max_duration_ticks) };
-    let cooldown_cfg = unsafe { read_volatile(&raw const (*cal).ral.cooldown_ticks) };
-    let min_speed = unsafe { read_volatile(&raw const (*cal).ral.min_speed_kph) };
-    let max_speed = unsafe { read_volatile(&raw const (*cal).ral.max_speed_kph) };
-    let min_oil = unsafe { read_volatile(&raw const (*cal).ral.min_oil_temp) };
-    let min_coolant = unsafe { read_volatile(&raw const (*cal).ral.min_coolant_temp) };
-
-    let min_tqi = unsafe { read_volatile(&raw const (*cal).ral.min_tqi_slow) }.max(0);
-    let max_tqi = unsafe { read_volatile(&raw const (*cal).ral.max_tqi_slow) }.max(min_tqi);
-    let init_tqi_floor = clamp_i16(
-        unsafe { read_volatile(&raw const (*cal).ral.init_tqi_slow) },
-        min_tqi,
-        max_tqi,
-    );
-    let tqi_kp = unsafe { read_volatile(&raw const (*cal).ral.tqi_kp) };
-    let tqi_ki = unsafe { read_volatile(&raw const (*cal).ral.tqi_ki) };
-    let rpm_deadband = unsafe { read_volatile(&raw const (*cal).ral.rpm_deadband) } as i32;
-    let slew_down = slew_nm_per_sec_to_raw_per_10ms(unsafe {
-        read_volatile(&raw const (*cal).ral.tqi_slew_down)
-    });
-    let slew_up = slew_nm_per_sec_to_raw_per_10ms(unsafe {
-        read_volatile(&raw const (*cal).ral.tqi_slew_up)
-    });
-    let release_slew_cfg = unsafe { read_volatile(&raw const (*cal).ral.tqi_release_slew) };
-
-    let ramp_in_ticks = unsafe { read_volatile(&raw const (*cal).ral.ramp_in_ticks) };
-    let ramp_out_ticks = unsafe { read_volatile(&raw const (*cal).ral.ramp_out_ticks) };
-    let mis_tail_cfg = unsafe { read_volatile(&raw const (*cal).ral.mis_tail_ticks) };
-
+    let cfg = unsafe { read_ral_config(cal, active_map) };
     let mut r = unsafe { read_ral_state(state) };
-    let trigger = ral_trigger_pressed(trigger_mode, inp);
+    let trigger = ral_trigger_pressed(cfg.trigger_mode, inp);
 
-    // Clear lockout only once the trigger button has been released.
-    if !trigger {
-        r.button_lockout = 0;
-    }
-    // If map-select menu is open (or just confirmed with SET), lock out trigger until released.
-    if inp.menu_active && trigger {
-        r.button_lockout = 1;
-    }
-
-    // Continuously update filtered RPM whenever not holding a latched target.
+    update_button_lockout(&mut r, trigger, inp.menu_active);
     if r.phase != RAL_PHASE_ACTIVE {
-        if r.n_filt_init == 0 {
-            r.n_filt = inp.rpm_n;
-            r.n_filt_init = 1;
-        } else {
-            let diff = (inp.rpm_n as i32) - (r.n_filt as i32);
-            r.n_filt = ((r.n_filt as i32) + (diff / 4)) as u16;
-        }
+        update_rpm_filter(&mut r, inp.rpm_n);
     }
-
-    // Decrement post-RAL misfire inhibit tail once completely ramped out.
-    if r.phase != RAL_PHASE_ACTIVE && r.phase != RAL_PHASE_RAMP_OUT && r.mis_tail_ticks > 0 {
+    if r.phase != RAL_PHASE_ACTIVE && r.phase != RAL_PHASE_RAMP_OUT {
         r.mis_tail_ticks = r.mis_tail_ticks.saturating_sub(1);
     }
 
@@ -520,197 +781,11 @@ pub unsafe fn step_ral_state(
     let ign_curve = unsafe { &raw const (*cal).ral.ign_base_vs_egt };
     r.base_ign_raw = lookup_1d_u16_to_u8_volatile(egt_axis, ign_curve, inp.egt_tur_up);
 
-    let clutch_abort = inp.is_manual_trans && inp.clutch_pressed;
-
     match r.phase {
-        RAL_PHASE_IDLE => {
-            r.ramp_weight = 0;
-            r.thr_cap_active = 0;
-            r.active_ticks = 0;
-            r.mil_blink_active = 0;
-            r.mil_blink_phase = 0;
-            r.mil_blink_div = 0;
-
-            let can_enter = ral_enabled
-                && trigger
-                && r.button_lockout == 0
-                && !inp.menu_active
-                && !inp.brake_pressed
-                && !clutch_abort
-                && inp.gear >= 1
-                && inp.pedal_pv_av_h >= min_pedal_enter
-                && inp.speed_kph >= min_speed
-                && inp.speed_kph <= max_speed
-                && inp.rpm_n >= min_rpm
-                && inp.rpm_n <= max_rpm
-                && inp.oil_temp >= min_oil
-                && inp.coolant_temp >= min_coolant
-                && inp.egt_tur_up < max_egt_abort;
-
-            if can_enter {
-                r.phase = RAL_PHASE_ACTIVE;
-                r.target_rpm = r.n_filt.clamp(min_rpm, max_rpm);
-                r.active_ticks = 0;
-                r.abort_reason = RAL_EXIT_NONE_OR_BUTTON;
-
-                // Bumpless entry using physical cylinder torque (`tqi_bas`), immune to
-                // mooned 800-1023 Nm driver/clutch torque requests on max-boost tunes.
-                let stock_slow = r.last_stock_tqi_slow.max(0);
-                let base_start = clamp_i16(inp.tqi_bas, init_tqi_floor, max_tqi);
-                let start_tqi = if stock_slow > 0 {
-                    base_start.min(stock_slow)
-                } else {
-                    base_start
-                };
-                r.tqi_slow_cap = start_tqi;
-                r.tqi_i_acc = (start_tqi as i32) * 100;
-                r.thr_cap_active = 1;
-                r.ramp_weight = ramp_step_for_ticks(ramp_in_ticks);
-                r.mis_tail_ticks = mis_tail_cfg;
-
-                if mil_blink_en {
-                    r.mil_blink_active = 1;
-                    r.mil_blink_phase = 1;
-                    r.mil_blink_div = 0;
-                }
-            }
-        }
-        RAL_PHASE_ACTIVE => {
-            // Check immediate exit / abort conditions in priority order.
-            let overspeed_limit = r.target_rpm.saturating_add(overspeed_abort);
-            let max_rpm_hard = max_rpm.saturating_add(300);
-
-            if !ral_enabled || inp.menu_active || inp.gear == 0 {
-                begin_ramp_out(&mut r, RAL_EXIT_GEAR_OR_MENU, 0, true);
-            } else if inp.brake_pressed {
-                begin_ramp_out(&mut r, RAL_EXIT_BRAKE, 0, true);
-            } else if clutch_abort {
-                begin_ramp_out(&mut r, RAL_EXIT_CLUTCH, 0, true);
-            } else if inp.egt_tur_up >= max_egt_abort {
-                begin_ramp_out(&mut r, RAL_EXIT_EGT, cooldown_cfg, true);
-            } else if inp.rpm_n > overspeed_limit || inp.rpm_n > max_rpm_hard {
-                begin_ramp_out(&mut r, RAL_EXIT_OVERSPEED, cooldown_cfg, true);
-            } else if inp.speed_kph < min_speed || inp.speed_kph > max_speed {
-                begin_ramp_out(&mut r, RAL_EXIT_SPEED, 0, true);
-            } else if inp.pedal_pv_av_h < min_pedal_hold {
-                begin_ramp_out(&mut r, RAL_EXIT_PEDAL_LIFT, 0, false);
-            } else if !trigger {
-                begin_ramp_out(&mut r, RAL_EXIT_NONE_OR_BUTTON, 0, false);
-            } else if max_duration > 0 && r.active_ticks >= max_duration {
-                begin_ramp_out(&mut r, RAL_EXIT_TIMEOUT, cooldown_cfg, true);
-            } else {
-                // Stay Active: advance ramp-in, timers, MIL blink, and slow PI torque controller.
-                r.active_ticks = r.active_ticks.saturating_add(1);
-                r.ramp_weight = r
-                    .ramp_weight
-                    .saturating_add(ramp_step_for_ticks(ramp_in_ticks));
-                r.thr_cap_active = 1;
-                r.mis_tail_ticks = mis_tail_cfg;
-
-                if mil_blink_en {
-                    r.mil_blink_active = 1;
-                    r.mil_blink_div = r.mil_blink_div.saturating_add(1);
-                    if r.mil_blink_div >= RAL_MIL_BLINK_HALF_PERIOD_TICKS {
-                        r.mil_blink_div = 0;
-                        r.mil_blink_phase = if r.mil_blink_phase == 0 { 1 } else { 0 };
-                    }
-                } else {
-                    r.mil_blink_active = 0;
-                    r.mil_blink_phase = 0;
-                }
-
-                // Slow Loop PI Controller (10 ms): positive error => need more torque/air.
-                let rpm_err = (r.target_rpm as i32) - (inp.rpm_n as i32);
-                let p_term = (rpm_err * (tqi_kp as i32) * 32) / 100;
-
-                let i_err = if rpm_err > rpm_deadband {
-                    rpm_err - rpm_deadband
-                } else if rpm_err < -rpm_deadband {
-                    rpm_err + rpm_deadband
-                } else {
-                    0
-                };
-                let i_delta = (i_err * (tqi_ki as i32) * 32) / 100;
-
-                let stock_slow = r.last_stock_tqi_slow.max(0);
-                let eff_max = if stock_slow > 0 {
-                    max_tqi.min(stock_slow)
-                } else {
-                    max_tqi
-                };
-
-                // Conditional integration anti-windup at saturation boundaries.
-                let allow_i = if i_delta > 0 {
-                    r.tqi_slow_cap < eff_max
-                } else if i_delta < 0 {
-                    r.tqi_slow_cap > min_tqi
-                } else {
-                    false
-                };
-                if allow_i {
-                    let i_min = (min_tqi as i32) * 100;
-                    let i_max = (max_tqi as i32) * 100;
-                    r.tqi_i_acc = r.tqi_i_acc.saturating_add(i_delta).clamp(i_min, i_max);
-                }
-
-                let pi_cmd = ((r.tqi_i_acc / 100) + p_term).clamp(min_tqi as i32, max_tqi as i32);
-                let delta = (pi_cmd - (r.tqi_slow_cap as i32)).clamp(-slew_down, slew_up);
-                r.tqi_slow_cap = sat_i16((r.tqi_slow_cap as i32) + delta);
-            }
-        }
-        RAL_PHASE_RAMP_OUT => {
-            r.mil_blink_active = 0;
-            r.mil_blink_phase = 0;
-            r.mil_blink_div = 0;
-
-            // Fast throttle release: slew up to max_tqi_slow (or stock) then immediately unlock
-            // both tqi_sp_slow and lv_prs_thr_sp_1_ena so WOT snaps cleanly even on mooned tunes.
-            if r.thr_cap_active != 0 {
-                if release_slew_cfg == 0 {
-                    r.thr_cap_active = 0;
-                } else {
-                    let step = slew_nm_per_sec_to_raw_per_10ms(release_slew_cfg);
-                    let stock_slow = r.last_stock_tqi_slow.max(0);
-                    let unlock_target = if stock_slow > 0 {
-                        max_tqi.min(stock_slow)
-                    } else {
-                        max_tqi
-                    };
-                    let next = (r.tqi_slow_cap as i32).saturating_add(step);
-                    if next >= unlock_target as i32 {
-                        r.tqi_slow_cap = unlock_target;
-                        r.thr_cap_active = 0;
-                    } else {
-                        r.tqi_slow_cap = sat_i16(next);
-                    }
-                }
-            }
-
-            // Smooth ignition & boost blend back to normal map targets.
-            let out_step = ramp_step_for_ticks(ramp_out_ticks);
-            r.ramp_weight = r.ramp_weight.saturating_sub(out_step);
-
-            if r.ramp_weight == 0 && r.thr_cap_active == 0 {
-                r.mis_tail_ticks = mis_tail_cfg;
-                r.phase = if r.cooldown_ticks > 0 {
-                    RAL_PHASE_COOLDOWN
-                } else {
-                    RAL_PHASE_IDLE
-                };
-            }
-        }
-        _ => {
-            // RAL_PHASE_COOLDOWN (or unexpected state -> fail safe to cooldown/idle).
-            r.ramp_weight = 0;
-            r.thr_cap_active = 0;
-            r.mil_blink_active = 0;
-            r.mil_blink_phase = 0;
-            r.mil_blink_div = 0;
-            r.cooldown_ticks = r.cooldown_ticks.saturating_sub(1);
-            if r.cooldown_ticks == 0 {
-                r.phase = RAL_PHASE_IDLE;
-            }
-        }
+        RAL_PHASE_IDLE => step_ral_idle(&mut r, &cfg, inp, trigger),
+        RAL_PHASE_ACTIVE => step_ral_active(&mut r, &cfg, inp, trigger),
+        RAL_PHASE_RAMP_OUT => step_ral_ramp_out(&mut r, &cfg),
+        _ => step_ral_cooldown(&mut r),
     }
 
     unsafe { write_ral_step_state(state, &r) };

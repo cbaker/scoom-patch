@@ -17,9 +17,13 @@ Clean-room reverse-engineering and `#![no_std]` Rust custom-patching workspace f
   - `SC8S5031_C_OEM.a2l` (58 MiB, Simos 18.1 S50) and `SCGA0531_C_OEM.a2l` (67 MiB, Simos 18.10 A05).
 - `ghidra/` — Reproducible Ghidra project (`scoom-patch.gpr`, gitignored), `bootstrap.sh`, and Java scripts (`SetupSimos18MemoryMap.java`, `AnnotateStpPatch.java`).
 - `src/simos18/` — Shared `#![no_std]` Rust SDK crate for all ECU patches (check here before writing helpers in a patch crate):
-  - `cal.rs` — Panic-free calibration math: saturating narrowing casts (`sat_u8`, `sat_u16`, `sat_i8`, `sat_i16`), clamps (`clamp_u8`/`u16`/`i16`), Q7 fixed-point scaling (`Q7_UNITY`, `scale_signed_q7`, `scale_unsigned_q7`), offset-binary codecs (`decode_offset_*`, `encode_offset_*`), and 1D/2D `u8`/`u16` volatile flash table interpolation (`lookup_1d_*`, `lookup_2d_*`).
+  - `cal/` — Panic-free calibration math split by primary operand type and re-exported at `simos18::cal::*`:
+    - `u8_ops.rs` — `u8` clamps, `sat_u8`, offset-binary codecs (`decode_offset_u8`/`encode_offset_u8`), Q8 blends (`blend_u8_q8`, `blend_u8_min_q8`), and 1D/2D volatile flash lookups (`lookup_1d_u8*`, `lookup_2d_u8*`).
+    - `u16_ops.rs` — `u16` clamps, `sat_u16`, offset-binary codecs (`decode_offset_u16`/`encode_offset_u16`), Q8 blend (`blend_u16_q8`), and 1D/2D/`u16->u8` volatile flash lookups (`lookup_1d_u16*`, `lookup_2d_u16*`).
+    - `i8_ops.rs` / `i16_ops.rs` — signed clamps (`clamp_i8`, `clamp_i16`) and saturating narrowing casts (`sat_i8`, `sat_i16`).
+    - `fixed.rs` — fixed-point Q7/Q8 constants (`Q7_UNITY`, `Q8_UNITY`), Q7 scaling (`scale_signed_q7`, `scale_unsigned_q7`), and Q8 ramp-step calculation (`ramp_step_q8`).
   - `state.rs` — `.patch_ram` (`NOLOAD`) static state cell (`PatchStateCell<T>`) and periodic-task edge-triggered button debouncer (`poll_debounced_edge`, `DEBOUNCE_LATCHED`).
-  - `signals.rs` — Target-agnostic typed RAM descriptors (`RoRamVar<T>`, `RwRamVar<T>`) and capability traits (`EngineSignals`, `MultiMapSignals`, `FlexFuelSignals`, `AxisLookupAsw`, `Map2dLookupAsw`, `FlexFuelAsw`, `MultiMapAsw`).
+  - `signals.rs` — Target-agnostic typed RAM descriptors (`RoRamVar<T>`, `RwRamVar<T>`) and capability traits (`EngineSignals`, `MultiMapSignals`, `FlexFuelSignals`, `RollingAntilagSignals`, `AxisLookupAsw`, `Map2dLookupAsw`, `FlexFuelAsw`, `MultiMapAsw`, `RollingAntilagAsw`).
   - `mmio.rs` & `memory.rs` — Volatile load/store primitives and TC1791 address space mapping.
   - `targets/` — Per-box-code verified RAM, CAL axis, and ASW function addresses (`s50.rs`, `a05.rs`, ...).
 - `src/patches/<name>/` — Custom `#![no_std]` Rust patch crates + `patch.json` manifests.
