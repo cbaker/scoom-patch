@@ -35,9 +35,6 @@ Here is every term used in `scoom-patch`—across the tooling, SDK, and all patc
 - **ELI5:** An envelope format for mailing hunks around.
 - **In Simos 18:** `.stp` (**Scoom Patch**) is our own format built and verified by `src/stp`. Version 2 (`.stp` v2) stores the target software ID (`SC800S50` or `SCGA050`), CRC32 integrity checksum, original stock bytes, replacement bytes, an optional `STPR` relocation & symbol trailer, and optional `cal_defs` calibration metadata. Because v2 patches are **relocatable**, `stp inject` can dynamically relocate and stack multiple patches into the same binary without overlap, `stp check` can verify whether they're installed, and `stp remove` can cleanly uninstall one without disturbing the others.
 
-### Clean-Room Reverse Engineering
-- **ELI5:** Studying how an existing gadget works so you understand the physics and rules, then sitting down at a blank sheet of paper and designing/writing your own original version in Rust—rather than photocopying someone else's bytes.
-
 ---
 
 ## 2. ECU Hardware & Memory Words

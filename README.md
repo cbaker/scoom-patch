@@ -1,6 +1,6 @@
 # scoom-patch
 
-A clean-room reverse-engineering and custom-patch workspace for **Continental Simos 18 & 18.10** ECUs (Infineon TriCore TC1791 — e.g. Simos 18.1 `SC800S50` / `5G0906259L__0002`, Simos 18.10 `SCGA050` / `SCGA0531`), set up to author custom patches in `#![no_std]` Rust, compile them for TC1791 via **Rust-to-C transpilation**, and inject `.stp` (**Scoom Patch**) files into firmware binaries using a native Rust CLI.
+A reverse-engineering and custom-patch workspace for **Continental Simos 18 & 18.10** ECUs (Infineon TriCore TC1791 — e.g. Simos 18.1 `SC800S50` / `5G0906259L__0002`, Simos 18.10 `SCGA050` / `SCGA0531`), set up to author custom patches in `#![no_std]` Rust, compile them for TC1791 via **Rust-to-C transpilation**, and inject `.stp` (**Scoom Patch**) files into firmware binaries using a native Rust CLI.
 
 > **New to ECU reverse-engineering jargon?** Check out [glossary.md](glossary.md) for plain-English ("explain like I'm 5") definitions of terms like *code cave*, *cal cave*, *hook*, *hunk*, *A2L*, *XDF*, and the Rust-to-TriCore pipeline.
 

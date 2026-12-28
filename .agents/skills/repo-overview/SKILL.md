@@ -8,7 +8,7 @@ description: >-
 
 # scoom-patch Repository Overview
 
-Clean-room reverse-engineering and `#![no_std]` Rust custom-patching workspace for **Continental Simos 18 & 18.10** ECUs (Infineon TriCore **TC1791**, e.g. Simos 18.1 `SC800S50` / `5G0906259L__0002`, Simos 18.10 `SCGA050` / `SCGA0531`).
+Reverse-engineering and `#![no_std]` Rust custom-patching workspace for **Continental Simos 18 & 18.10** ECUs (Infineon TriCore **TC1791**, e.g. Simos 18.1 `SC800S50` / `5G0906259L__0002`, Simos 18.10 `SCGA050` / `SCGA0531`).
 
 ## Directory Map
 
