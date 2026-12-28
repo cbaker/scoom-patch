@@ -84,6 +84,10 @@ pub struct UdsContext {
     pub msg: *mut UdsMsg,
 }
 
+// Zero-cost compile-time check guaranteeing field offsets match the stock 32-bit UDS structs.
+// Fails the build immediately if padding changes would shift a pointer offset and trap or corrupt
+// memory on the ECU. Gated to 32-bit targets since 64-bit host tests double `usize`/pointer sizes
+// and construct the structs by field name rather than mapping raw ECU memory.
 #[cfg(target_pointer_width = "32")]
 const _: () = {
     assert!(core::mem::offset_of!(UdsMsg, nrc) == 8);
