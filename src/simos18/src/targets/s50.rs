@@ -7,7 +7,7 @@
 use crate::signals::{
     AxisLookupAsw, CbootRecovery, EngineSignals, FlexFuelAsw, FlexFuelSignals, Map2dLookupAsw,
     MultiMapAsw, MultiMapSignals, OhpTorqueLimit, RoRamVar, RollingAntilagAsw,
-    RollingAntilagSignals, RwRamVar,
+    RollingAntilagSignals, RwRamVar, UdsBootControl,
 };
 
 /// Zero-sized target marker type for Simos 18.1 `SC800S50` (`5G0906259L__0002`).
@@ -18,6 +18,10 @@ pub struct S50;
 pub mod ram {
     /// Persistent CBOOT/ASW reset-reason byte (offset `+5` of `0xB0000038` reset-info struct in LMU RAM).
     pub const RESET_REASON_ADDR: usize = 0xB000_003D;
+    /// Programming-session magic byte 0 (`0xE2`) checked by CBOOT after SW reset.
+    pub const PROG_SESSION_MAGIC_0_ADDR: usize = 0xB000_01B8;
+    /// Programming-session magic byte 1 (`0x1D`) checked by CBOOT after SW reset.
+    pub const PROG_SESSION_MAGIC_1_ADDR: usize = 0xB000_01B9;
     /// `lv_mt` (`u8`, `LMU_RAM`) — Manual transmission fitted flag (`0` = DSG/AT, `1` = MT).
     pub const IS_MANUAL_TRANS_ADDR: usize = 0xB001_FF04;
     /// `lv_bls` (`u8`) — Brake light switch active flag.
@@ -115,6 +119,8 @@ pub mod fns {
     pub const STOCK_IGSP_FINAL_IGA_ADDR: usize = 0x8089_B624;
     /// Stock `MIS_inhibit` routine writing `lv_inh_app_det_mis` (called at `0x808AA672`).
     pub const STOCK_MIS_INHIBIT_ADDR: usize = 0x808A_C618;
+    /// Stock ASW software-reset routine (`fn(reset_code: u32)`, e.g. `0x0D01` for prog session).
+    pub const STOCK_SW_RESET_ADDR: usize = 0x8010_F034;
 }
 
 /// Verified stock calibration axis addresses in PFLASH1 (`0xA08xxxxx` uncached CAL mirror).
@@ -204,4 +210,10 @@ impl CbootRecovery for S50 {
 impl OhpTorqueLimit for S50 {
     const TQI_TEG_MAX_TUR: RoRamVar<u16> = RoRamVar::new(ram::TQI_TEG_MAX_TUR_ADDR);
     const TQI_MAX_OHP: RwRamVar<u16> = RwRamVar::new(ram::TQI_MAX_OHP_ADDR);
+}
+
+impl UdsBootControl for S50 {
+    const PROG_SESSION_MAGIC_0: RwRamVar<u8> = RwRamVar::new(ram::PROG_SESSION_MAGIC_0_ADDR);
+    const PROG_SESSION_MAGIC_1: RwRamVar<u8> = RwRamVar::new(ram::PROG_SESSION_MAGIC_1_ADDR);
+    const STOCK_SW_RESET_ADDR: usize = fns::STOCK_SW_RESET_ADDR;
 }

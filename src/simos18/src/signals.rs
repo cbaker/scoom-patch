@@ -178,6 +178,11 @@ pub type NvmStoreFn = unsafe extern "C" fn(nvm_buf: *mut u16);
 /// TriCore EABI: `(d4 = boot_arg: u32) -> u32 in d2` (`1` = all blocks valid, `0` = invalid).
 pub type CbootValidateBlocksFn = unsafe extern "C" fn(boot_arg: u32) -> u32;
 
+/// Stock ASW software-reset routine function pointer type.
+///
+/// TriCore EABI: `(d4 = reset_code: u32)`.
+pub type SwResetFn = unsafe extern "C" fn(reset_code: u32);
+
 /// Core engine operating-point RAM signals shared across Simos 18 & 18.10 ASWs.
 ///
 /// Whether a box stores these in `DSPR` (`0xD001xxxx` on Simos 18.1 `S50`) or
@@ -603,6 +608,29 @@ pub trait OhpTorqueLimit {
     #[inline(always)]
     unsafe fn write_tqi_max_ohp(raw_tqi: u16) {
         unsafe { Self::TQI_MAX_OHP.write(raw_tqi) };
+    }
+}
+
+/// Verified CBOOT programming-session magic bytes and ASW software-reset routine
+/// used by UDS bootloader-entry hooks (e.g. `hsl`).
+pub trait UdsBootControl {
+    /// First persistent LMU RAM magic byte for CBOOT programming-session entry (`0xE2`).
+    const PROG_SESSION_MAGIC_0: RwRamVar<u8>;
+    /// Second persistent LMU RAM magic byte for CBOOT programming-session entry (`0x1D`).
+    const PROG_SESSION_MAGIC_1: RwRamVar<u8>;
+    /// Verified PFLASH entry point of stock ASW software-reset routine (`fn(reset_code: u32)`).
+    const STOCK_SW_RESET_ADDR: usize;
+
+    #[inline(always)]
+    unsafe fn write_prog_session_magic(b0: u8, b1: u8) {
+        unsafe { Self::PROG_SESSION_MAGIC_0.write(b0) };
+        unsafe { Self::PROG_SESSION_MAGIC_1.write(b1) };
+    }
+
+    #[inline(always)]
+    unsafe fn call_stock_sw_reset(reset_code: u32) {
+        let f: SwResetFn = unsafe { core::mem::transmute(Self::STOCK_SW_RESET_ADDR) };
+        unsafe { f(reset_code) };
     }
 }
 

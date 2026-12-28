@@ -6,7 +6,7 @@
 use crate::signals::{
     AxisLookupAsw, CbootRecovery, EngineSignals, FlexFuelAsw, FlexFuelSignals, Map2dLookupAsw,
     MultiMapAsw, MultiMapSignals, OhpTorqueLimit, RoRamVar, RollingAntilagAsw,
-    RollingAntilagSignals, RwRamVar,
+    RollingAntilagSignals, RwRamVar, UdsBootControl,
 };
 
 /// Zero-sized target marker type for Simos 18.10 `SCGA050` (`8V0906259Q__0002`).
@@ -18,6 +18,10 @@ pub mod ram {
     pub const IS_MANUAL_TRANS_ADDR: usize = 0xB000_1B68;
     /// Persistent CBOOT/ASW reset-reason byte (offset `+5` of `0xB0003D38` reset-info struct in LMU RAM).
     pub const RESET_REASON_ADDR: usize = 0xB000_3D3D;
+    /// Programming-session magic byte 0 (`0xE2`) checked by CBOOT after SW reset.
+    pub const PROG_SESSION_MAGIC_0_ADDR: usize = 0xB000_3EB8;
+    /// Programming-session magic byte 1 (`0x1D`) checked by CBOOT after SW reset.
+    pub const PROG_SESSION_MAGIC_1_ADDR: usize = 0xB000_3EB9;
     /// `put_sp` (`u16`) — Pressure upstream of throttle setpoint (`prs_up_thr` control).
     pub const PUT_SP_ADDR: usize = 0xB000_967A;
     /// `teg_tur_up` (`u16`) — Modeled exhaust gas temperature upstream of turbine (`raw / 32 - 273.15 degC`).
@@ -109,6 +113,8 @@ pub mod fns {
     pub const STOCK_NVM_LOAD_ADDR: usize = 0x809A_C4F8;
     /// Stock NVM block store callback (`0x80045B88` slot; uses bytes `0..=39`, `40..=103` free).
     pub const STOCK_NVM_STORE_ADDR: usize = 0x809A_C5F8;
+    /// Stock ASW software-reset routine (`fn(reset_code: u32)`, e.g. `0x0D01` for prog session).
+    pub const STOCK_SW_RESET_ADDR: usize = 0x809E_1DE0;
 }
 
 /// Verified stock calibration axis addresses in PFLASH1 (`0xA08xxxxx` uncached CAL mirror).
@@ -198,4 +204,10 @@ impl CbootRecovery for A05 {
 impl OhpTorqueLimit for A05 {
     const TQI_TEG_MAX_TUR: RoRamVar<u16> = RoRamVar::new(ram::TQI_TEG_MAX_TUR_ADDR);
     const TQI_MAX_OHP: RwRamVar<u16> = RwRamVar::new(ram::TQI_MAX_OHP_ADDR);
+}
+
+impl UdsBootControl for A05 {
+    const PROG_SESSION_MAGIC_0: RwRamVar<u8> = RwRamVar::new(ram::PROG_SESSION_MAGIC_0_ADDR);
+    const PROG_SESSION_MAGIC_1: RwRamVar<u8> = RwRamVar::new(ram::PROG_SESSION_MAGIC_1_ADDR);
+    const STOCK_SW_RESET_ADDR: usize = fns::STOCK_SW_RESET_ADDR;
 }
