@@ -1,8 +1,12 @@
-//! Clean-room CBOOT anti-brick crash-recovery (`cbrick`) patch for Continental Simos 18.1.
+//! Clean-room CBOOT anti-brick crash-recovery (`cbrick`) patch for Continental Simos 18 / 18.10.
 //!
-//! Hooks CBOOT's application/calibration block-validity check (`0x8001E58C` on `SC800S50`,
-//! calling stock `0x8001E9C4`) and inspects the persistent reset-reason byte at offset `+5`
-//! of the boot-shared reset-info struct in uncached LMU RAM (`0xB000003D` on `SC800S50`).
+//! Hooks CBOOT's application/calibration block-validity check and inspects the persistent
+//! reset-reason byte at offset `+5` of the boot-shared reset-info struct in uncached LMU RAM:
+//!
+//! | Target | Hook Site | Stock Callee | Reset Reason | Threshold | Pinned CBOOT Cave |
+//! | :--- | :--- | :--- | :--- | :--- | :--- |
+//! | `s50` (`SC800S50`) | `0x8001E58C` | `0x8001E9C4` | `0xB000003D` | `>= 0xA4` | `0x80036E00` |
+//! | `a05` (`SCGA050`)  | `0x80801A3C` | `0x80801E4C` | `0xB0003D3D` | `>= 0xA4` | `0x80818D00` |
 //!
 //! If the previous reset was abnormal/fatal (`reset_reason >= 0xA4` / `164`, covering CPU
 //! traps `0xA4`, HW/SCU/watchdog traps `0xA5`, and fatal SW resets `0xA6`/`0xA7`/`0xF0`),
@@ -11,9 +15,10 @@
 //! Normal power-on and controlled SW resets (`< 0xA4`, e.g. `0x02`, `0x12`, `0xA2`) pass
 //! through the stock validity result untouched.
 //!
-//! **CBOOT Pinning Requirement**: The `code_cave` in `patch.s50.json` MUST be pinned inside
-//! blank CBOOT flash (`0x8001C000..0x80040000`, specifically `0x80036E00`), never auto-placed
-//! into ASW flash, so CBOOT remains 100% self-contained even if ASW is erased or corrupted.
+//! **CBOOT Pinning Requirement**: The `code_cave` in `patch.<target>.json` MUST be pinned inside
+//! blank CBOOT flash (`0x8001C000..0x80040000` on `s50`, `0x80800000..0x80820000` on `a05`),
+//! never auto-placed into ASW flash, so CBOOT remains 100% self-contained even if ASW is
+//! erased or corrupted.
 
 #![cfg_attr(target_os = "none", no_std)]
 
@@ -42,7 +47,7 @@ pub unsafe fn run_cbrick_validate_blocks<T: CbootRecovery>(boot_arg: u32) -> u32
     }
 }
 
-/// TriCore `extern "C"` hook entry point replacing `call 0x8001E9C4` at `0x8001E58C`.
+/// TriCore `extern "C"` hook entry point replacing CBOOT's stock block-validation call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn scoom_cbrick_validate_blocks(boot_arg: u32) -> u32 {
     unsafe { run_cbrick_validate_blocks::<ActiveTarget>(boot_arg) }
@@ -52,7 +57,7 @@ pub unsafe extern "C" fn scoom_cbrick_validate_blocks(boot_arg: u32) -> u32 {
 mod tests {
     use super::*;
     use simos18::signals::RoRamVar;
-    use simos18::targets::S50;
+    use simos18::targets::{A05, S50};
     use std::cell::Cell;
 
     thread_local! {
@@ -79,12 +84,19 @@ mod tests {
     }
 
     #[test]
-    fn s50_cboot_constants_match_verified_addresses() {
+    fn target_cboot_constants_match_verified_addresses() {
         assert_eq!(<S50 as CbootRecovery>::RESET_REASON.addr(), 0xB000_003D);
         assert_eq!(<S50 as CbootRecovery>::FATAL_RESET_MIN, 0xA4);
         assert_eq!(
             <S50 as CbootRecovery>::STOCK_CBOOT_VALIDATE_BLOCKS_ADDR,
             0x8001_E9C4
+        );
+
+        assert_eq!(<A05 as CbootRecovery>::RESET_REASON.addr(), 0xB000_3D3D);
+        assert_eq!(<A05 as CbootRecovery>::FATAL_RESET_MIN, 0xA4);
+        assert_eq!(
+            <A05 as CbootRecovery>::STOCK_CBOOT_VALIDATE_BLOCKS_ADDR,
+            0x8080_1E4C
         );
     }
 

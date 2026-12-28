@@ -46,6 +46,7 @@ jobs:
           ./tools/build_patch.sh multimap --stage=bc --target=s50
           ./tools/build_patch.sh multimap --stage=bc --target=a05
           ./tools/build_patch.sh cbrick --stage=bc --target=s50
+          ./tools/build_patch.sh cbrick --stage=bc --target=a05
 
       - name: Validate shell & Python tooling and tracked .stp patches
         run: |
@@ -59,6 +60,15 @@ jobs:
           cargo run --release -p stp -- check patches/swg.stp patches/multimap.stp patches/cbrick.stp --bin /tmp/stacked_patched.bin
           cargo run --release -p stp -- remove patches/swg.stp patches/multimap.stp patches/cbrick.stp --bin /tmp/stacked_patched.bin -o /tmp/stacked_cleaned.bin
           cmp -s firmware/stock/5G0906259L__0002.bin /tmp/stacked_cleaned.bin
+          for P in patches/swg_a05.stp patches/multimap_a05.stp patches/cbrick_a05.stp; do
+            OUT="$(cargo run --release -p stp -- inspect "${P}" --stock firmware/stock/8V0906259Q__0002.bin)"
+            echo "${OUT}"
+            grep -q "Stock Check: OK" <<<"${OUT}"
+          done
+          cargo run --release -p stp -- inject patches/swg_a05.stp patches/multimap_a05.stp patches/cbrick_a05.stp --stock firmware/stock/8V0906259Q__0002.bin -o /tmp/stacked_a05_patched.bin
+          cargo run --release -p stp -- check patches/swg_a05.stp patches/multimap_a05.stp patches/cbrick_a05.stp --bin /tmp/stacked_a05_patched.bin
+          cargo run --release -p stp -- remove patches/swg_a05.stp patches/multimap_a05.stp patches/cbrick_a05.stp --bin /tmp/stacked_a05_patched.bin -o /tmp/stacked_a05_cleaned.bin
+          cmp -s firmware/stock/8V0906259Q__0002.bin /tmp/stacked_a05_cleaned.bin
 
   tricore-pipeline:
     name: TriCore Patch Pipeline (llvm-cbe + tricore-elf-gcc)
@@ -97,3 +107,11 @@ jobs:
             echo "${OUT}"
             grep -q "Stock Check: OK" <<<"${OUT}"
           done
+          ./tools/build_patch.sh cbrick --stage=elf --target=a05 --docker
+          cargo run --release -p stp -- pack src/patches/cbrick/patch.a05.json \
+            --elf build/cbrick/cbrick.elf \
+            --symbols build/cbrick/cbrick.sym \
+            --out-stp /tmp/cbrick_a05.stp
+          OUT="$(cargo run --release -p stp -- inspect /tmp/cbrick_a05.stp --stock firmware/stock/8V0906259Q__0002.bin)"
+          echo "${OUT}"
+          grep -q "Stock Check: OK" <<<"${OUT}"

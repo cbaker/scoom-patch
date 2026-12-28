@@ -4,8 +4,8 @@
 //! crates belong here; flash caves and hook sites live in per-patch `patch.a05.json` manifests.
 
 use crate::signals::{
-    AxisLookupAsw, EngineSignals, FlexFuelAsw, FlexFuelSignals, Map2dLookupAsw, MultiMapAsw,
-    MultiMapSignals, RoRamVar, RollingAntilagAsw, RollingAntilagSignals, RwRamVar,
+    AxisLookupAsw, CbootRecovery, EngineSignals, FlexFuelAsw, FlexFuelSignals, Map2dLookupAsw,
+    MultiMapAsw, MultiMapSignals, RoRamVar, RollingAntilagAsw, RollingAntilagSignals, RwRamVar,
 };
 
 /// Zero-sized target marker type for Simos 18.10 `SCGA050` (`8V0906259Q__0002`).
@@ -15,6 +15,8 @@ pub struct A05;
 pub mod ram {
     /// `lv_mt` (`u8`, `LMU_RAM`) — Manual transmission fitted flag (`0` = DSG/AT, `1` = MT).
     pub const IS_MANUAL_TRANS_ADDR: usize = 0xB000_1B68;
+    /// Persistent CBOOT/ASW reset-reason byte (offset `+5` of `0xB0003D38` reset-info struct in LMU RAM).
+    pub const RESET_REASON_ADDR: usize = 0xB000_3D3D;
     /// `put_sp` (`u16`) — Pressure upstream of throttle setpoint (`prs_up_thr` control).
     pub const PUT_SP_ADDR: usize = 0xB000_967A;
     /// `teg_tur_up` (`u16`) — Modeled exhaust gas temperature upstream of turbine (`raw / 32 - 273.15 degC`).
@@ -87,6 +89,9 @@ pub mod fns {
     pub const STOCK_IGSP_FINAL_IGA_ADDR: usize = 0x8017_F7DC;
     /// Stock `MIS_inhibit` routine writing `lv_inh_app_det_mis` (called at `0x8018FC62`).
     pub const STOCK_MIS_INHIBIT_ADDR: usize = 0x8019_1DEC;
+    /// Stock CBOOT application/calibration block-validation routine (called at `0x80801A3C`).
+    /// TriCore EABI: `(d4 = boot_arg: u32) -> u32 in d2` (`1` = all blocks valid, `0` = invalid).
+    pub const STOCK_CBOOT_VALIDATE_BLOCKS_ADDR: usize = 0x8080_1E4C;
     /// Stock 10 ms cruise-control evaluation routine (called at `0x809343C2`).
     pub const STOCK_CRUISE_TASK_ADDR: usize = 0x808C_4914;
     /// Stock `thr_post` routine updating `lv_prs_thr_sp_1_ena` (called at `0x809168AC`).
@@ -177,4 +182,10 @@ impl RollingAntilagAsw for A05 {
     const STOCK_IGSP_FINAL_IGA_ADDR: usize = fns::STOCK_IGSP_FINAL_IGA_ADDR;
     const STOCK_MIS_INHIBIT_ADDR: usize = fns::STOCK_MIS_INHIBIT_ADDR;
     const STOCK_MIL_TASK_ADDR: usize = fns::STOCK_MIL_TASK_ADDR;
+}
+
+impl CbootRecovery for A05 {
+    const RESET_REASON: RoRamVar<u8> = RoRamVar::new(ram::RESET_REASON_ADDR);
+    const FATAL_RESET_MIN: u8 = 0xA4;
+    const STOCK_CBOOT_VALIDATE_BLOCKS_ADDR: usize = fns::STOCK_CBOOT_VALIDATE_BLOCKS_ADDR;
 }
