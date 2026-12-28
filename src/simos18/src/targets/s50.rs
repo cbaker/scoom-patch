@@ -5,8 +5,8 @@
 //! and per-patch `patch.s50.json` manifests.
 
 use crate::signals::{
-    AxisLookupAsw, EngineSignals, FlexFuelAsw, FlexFuelSignals, Map2dLookupAsw, MultiMapAsw,
-    MultiMapSignals, RoRamVar, RollingAntilagAsw, RollingAntilagSignals, RwRamVar,
+    AxisLookupAsw, CbootRecovery, EngineSignals, FlexFuelAsw, FlexFuelSignals, Map2dLookupAsw,
+    MultiMapAsw, MultiMapSignals, RoRamVar, RollingAntilagAsw, RollingAntilagSignals, RwRamVar,
 };
 
 /// Zero-sized target marker type for Simos 18.1 `SC800S50` (`5G0906259L__0002`).
@@ -15,6 +15,8 @@ pub struct S50;
 /// Verified RAM variables in DSPR (`SC800S50` matches `SC8S5031_C_OEM.a2l` 1:1).
 /// Do NOT write to unverified RAM on a live ECU.
 pub mod ram {
+    /// Persistent CBOOT/ASW reset-reason byte (offset `+5` of `0xB0000038` reset-info struct in LMU RAM).
+    pub const RESET_REASON_ADDR: usize = 0xB000_003D;
     /// `lv_mt` (`u8`, `LMU_RAM`) — Manual transmission fitted flag (`0` = DSG/AT, `1` = MT).
     pub const IS_MANUAL_TRANS_ADDR: usize = 0xB001_FF04;
     /// `lv_bls` (`u8`) — Brake light switch active flag.
@@ -73,6 +75,9 @@ pub mod ram {
 
 /// Verified stock ASW helper functions in PFLASH0.
 pub mod fns {
+    /// Stock CBOOT application/calibration block-validation routine (called at `0x8001E58C`).
+    /// TriCore EABI: `(d4 = boot_arg: u32) -> u32 in d2` (`1` = all blocks valid, `0` = invalid).
+    pub const STOCK_CBOOT_VALIDATE_BLOCKS_ADDR: usize = 0x8001_E9C4;
     /// Combined `(u8 X-axis, u16 Y-axis) -> u8` 2D map lookup helper (`0x80084E48`).
     /// TriCore EABI: `(a4 = map_ptr, a5 = x_axis_u8, a6 = y_axis_u16, d4 = x_u8, d5 = y_u16) -> u8 in d2`.
     pub const SRV_AXIS_MAP_2D_LOOKUP_U8_ADDR: usize = 0x8008_4E48;
@@ -183,4 +188,10 @@ impl RollingAntilagAsw for S50 {
     const STOCK_IGSP_FINAL_IGA_ADDR: usize = fns::STOCK_IGSP_FINAL_IGA_ADDR;
     const STOCK_MIS_INHIBIT_ADDR: usize = fns::STOCK_MIS_INHIBIT_ADDR;
     const STOCK_MIL_TASK_ADDR: usize = fns::STOCK_MIL_TASK_ADDR;
+}
+
+impl CbootRecovery for S50 {
+    const RESET_REASON: RoRamVar<u8> = RoRamVar::new(ram::RESET_REASON_ADDR);
+    const FATAL_RESET_MIN: u8 = 0xA4;
+    const STOCK_CBOOT_VALIDATE_BLOCKS_ADDR: usize = fns::STOCK_CBOOT_VALIDATE_BLOCKS_ADDR;
 }
