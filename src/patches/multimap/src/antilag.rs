@@ -24,7 +24,6 @@ pub use simos18::cal::{blend_u8_min_q8 as blend_ign_retard_q8, blend_u16_q8};
 use simos18::cal::{
     clamp_i16, lookup_1d_u16_to_u8_volatile, lookup_1d_u16_volatile, ramp_step_q8, sat_i16, sat_u8,
 };
-pub use simos18::cal::{blend_u8_min_q8 as blend_ign_retard_q8, blend_u16_q8};
 use simos18::signals::{EngineSignals, RollingAntilagAsw, RollingAntilagSignals};
 
 /// Number of breakpoints in the RAL boost-target-vs-RPM 1D curve.
