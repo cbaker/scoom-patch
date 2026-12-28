@@ -1,5 +1,6 @@
 //! Calibration (`CAL_CAVE`) and runtime scratch-RAM (`PATCH_RAM`) layouts for `multimap`.
 
+use crate::antilag::{RalCal, RalState, reset_ral_state};
 use core::ptr::{read_volatile, write_volatile};
 use simos18::cal::Q7_UNITY;
 use simos18::state::PatchStateCell;
@@ -151,7 +152,7 @@ impl FlexFuelCal {
     }
 }
 
-/// Flash-resident (`CAL_CAVE`) calibration block for `multimap` (`2096` bytes, zero padding).
+/// Flash-resident (`CAL_CAVE`) calibration block for `multimap` (`1896` B S50 / `1928` B A05, zero padding).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MultiMapCal {
@@ -177,6 +178,8 @@ pub struct MultiMapCal {
     pub put_sp_maps: [[[u16; PUT_SP_X_LEN]; PUT_SP_Y_LEN]; NUM_MAPS],
     /// Flex-fuel weight curves, per-map enable flags, and core adder tables.
     pub flex: FlexFuelCal,
+    /// Quiet non-SCC rolling antilag calibration parameters and curves.
+    pub ral: RalCal,
 }
 
 impl MultiMapCal {
@@ -196,6 +199,7 @@ impl MultiMapCal {
             put_sp_y_gear: [0, 1, 2, 3, 4, 5, 6, 7],
             put_sp_maps: [[[PUT_SP_DEFAULT_4000_HPA_RAW; PUT_SP_X_LEN]; PUT_SP_Y_LEN]; NUM_MAPS],
             flex: FlexFuelCal::default_cal(),
+            ral: RalCal::default_cal(),
         }
     }
 }
@@ -240,7 +244,7 @@ impl FlexFuelState {
     }
 }
 
-/// Uninitialized DSPR scratch-RAM state (`PATCH_RAM`, `32` bytes, zero padding).
+/// Uninitialized DSPR scratch-RAM state (`PATCH_RAM`, `60` bytes, 4-byte aligned, zero padding).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MultiMapState {
@@ -266,6 +270,8 @@ pub struct MultiMapState {
     pub last_map_put_sp: u16,
     /// Live flex-fuel weights and channel diagnostics.
     pub flex: FlexFuelState,
+    /// Live quiet non-SCC rolling antilag controller state.
+    pub ral: RalState,
 }
 
 impl MultiMapState {
@@ -282,6 +288,7 @@ impl MultiMapState {
             menu_ticks: 0,
             last_map_put_sp: 0,
             flex: FlexFuelState::zeroed(),
+            ral: RalState::zeroed(),
         }
     }
 }
@@ -360,6 +367,7 @@ pub unsafe fn ensure_state_initialized(
             write_volatile(&raw mut (*state).menu_ticks, 0);
             write_volatile(&raw mut (*state).last_map_put_sp, 0);
             reset_flex_state(state);
+            reset_ral_state(state);
             write_volatile(&raw mut (*state).magic, STATE_MAGIC);
         }
         return (def_map, map_count);

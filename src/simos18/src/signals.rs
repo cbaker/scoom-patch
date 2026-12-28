@@ -388,6 +388,168 @@ pub trait FlexFuelAsw {
     }
 }
 
+/// Verified RAM signals used by non-SCC rolling antilag (throttle modulation, ignition retard,
+/// safety interlocks, misfire detection inhibit, and MIL blink feedback).
+pub trait RollingAntilagSignals {
+    /// `vs` (`u8`) — Vehicle speed (`1.0 km/h/LSB`).
+    const VEHICLE_SPEED_VS: RoRamVar<u8>;
+    /// `pv_av_h` (`u16`) — High-resolution accelerator pedal value (`% = raw / 10.24`).
+    const PEDAL_PV_AV_H: RoRamVar<u16>;
+    /// `toil` (`u8`) — Engine oil temperature (`degC = raw - 40`).
+    const OIL_TEMP_TOIL: RoRamVar<u8>;
+    /// `tco` (`u8`) — Engine coolant temperature (`degC = raw * 0.75 - 48`).
+    const COOLANT_TEMP_TCO: RoRamVar<u8>;
+    /// `teg_tur_up` (`u16`) — Modeled exhaust gas temperature upstream of turbine (`degC = raw / 32 - 273.15`).
+    const EGT_TUR_UP: RoRamVar<u16>;
+    /// `lv_bls` (`u8`) — Brake light switch active flag.
+    const BRAKE_SWITCH: RoRamVar<u8>;
+    /// `lv_clu_swi` (`u8`) — Clutch pedal switch active flag (manual transmission).
+    const CLUTCH_SWITCH: RoRamVar<u8>;
+    /// `lv_mt` (`u8`) — Manual transmission fitted flag (`0` = DSG/AT, `1` = MT).
+    const IS_MANUAL_TRANS: RoRamVar<u8>;
+    /// `tqi_bas` (`i16`) — Basic indicated engine torque from actual cylinder airmass (`Nm = raw / 32`).
+    const TQI_BAS: RoRamVar<i16>;
+    /// `tqi_sp_slow` (`i16`) — Slow-path indicated torque setpoint driving `m_air_cyl_sp -> tps_sp` (`Nm = raw / 32`).
+    const TQI_SP_SLOW: RwRamVar<i16>;
+    /// `lv_prs_thr_sp_1_ena` (`u8`) — WOT throttle override gate in `ar_thr_calc` (`0` disables forced WOT).
+    const WOT_THR_GATE_ENA: RwRamVar<u8>;
+    /// `iga_av[0]` (`[u8; 4]`) — Applied cylinder-selective final ignition angle (`degBTDC = (raw - 95) * 0.375`).
+    const IGA_AV_BASE_ADDR: usize;
+    /// `lv_inh_app_det_mis` (`u8`) — Application-specific misfire detection inhibit flag.
+    const MISFIRE_INHIBIT: RwRamVar<u8>;
+    /// `lv_mil` (`u8`) — Physical MIL / Check Engine Light lamp output flag.
+    const MIL_LAMP: RwRamVar<u8>;
+
+    #[inline(always)]
+    unsafe fn read_vehicle_speed_vs() -> u8 {
+        unsafe { Self::VEHICLE_SPEED_VS.read() }
+    }
+
+    #[inline(always)]
+    unsafe fn read_pedal_pv_av_h() -> u16 {
+        unsafe { Self::PEDAL_PV_AV_H.read() }
+    }
+
+    #[inline(always)]
+    unsafe fn read_oil_temp_toil() -> u8 {
+        unsafe { Self::OIL_TEMP_TOIL.read() }
+    }
+
+    #[inline(always)]
+    unsafe fn read_coolant_temp_tco() -> u8 {
+        unsafe { Self::COOLANT_TEMP_TCO.read() }
+    }
+
+    #[inline(always)]
+    unsafe fn read_egt_tur_up() -> u16 {
+        unsafe { Self::EGT_TUR_UP.read() }
+    }
+
+    #[inline(always)]
+    unsafe fn read_brake_switch() -> bool {
+        unsafe { Self::BRAKE_SWITCH.read() != 0 }
+    }
+
+    #[inline(always)]
+    unsafe fn read_clutch_switch() -> bool {
+        unsafe { Self::CLUTCH_SWITCH.read() != 0 }
+    }
+
+    #[inline(always)]
+    unsafe fn read_is_manual_trans() -> bool {
+        unsafe { Self::IS_MANUAL_TRANS.read() != 0 }
+    }
+
+    #[inline(always)]
+    unsafe fn read_tqi_bas() -> i16 {
+        unsafe { Self::TQI_BAS.read() }
+    }
+
+    #[inline(always)]
+    unsafe fn read_tqi_sp_slow() -> i16 {
+        unsafe { Self::TQI_SP_SLOW.read() }
+    }
+
+    #[inline(always)]
+    unsafe fn write_tqi_sp_slow(raw_tqi: i16) {
+        unsafe { Self::TQI_SP_SLOW.write(raw_tqi) };
+    }
+
+    #[inline(always)]
+    unsafe fn write_wot_thr_gate_ena(val: u8) {
+        unsafe { Self::WOT_THR_GATE_ENA.write(val) };
+    }
+
+    #[inline(always)]
+    unsafe fn read_iga_av(cyl: usize) -> u8 {
+        unsafe { mmio::read_u8(Self::IGA_AV_BASE_ADDR + cyl) }
+    }
+
+    #[inline(always)]
+    unsafe fn write_iga_av(cyl: usize, raw_iga: u8) {
+        unsafe { mmio::write_u8(Self::IGA_AV_BASE_ADDR + cyl, raw_iga) };
+    }
+
+    #[inline(always)]
+    unsafe fn write_misfire_inhibit(val: u8) {
+        unsafe { Self::MISFIRE_INHIBIT.write(val) };
+    }
+
+    #[inline(always)]
+    unsafe fn read_mil_lamp() -> u8 {
+        unsafe { Self::MIL_LAMP.read() }
+    }
+
+    #[inline(always)]
+    unsafe fn write_mil_lamp(val: u8) {
+        unsafe { Self::MIL_LAMP.write(val) };
+    }
+}
+
+/// Verified stock ASW functions wrapped by rolling antilag hooks.
+pub trait RollingAntilagAsw {
+    /// Stock `TQSP_Torque_coord` routine writing `tqi_sp_slow` and `tqi_sp`.
+    const STOCK_TQSP_COORD_ADDR: usize;
+    /// Stock `thr_post` routine writing `lv_prs_thr_sp_1_ena`.
+    const STOCK_THR_POST_ADDR: usize;
+    /// Stock `IGSP_final_iga` routine writing `iga_av[0..3]` (before `iga_av_mv` averaging).
+    const STOCK_IGSP_FINAL_IGA_ADDR: usize;
+    /// Stock `MIS_inhibit` routine writing `lv_inh_app_det_mis`.
+    const STOCK_MIS_INHIBIT_ADDR: usize;
+    /// Stock MIL lamp task updating `lv_mil`.
+    const STOCK_MIL_TASK_ADDR: usize;
+
+    #[inline(always)]
+    unsafe fn call_stock_tqsp_coord() {
+        let f: VoidTaskFn = unsafe { core::mem::transmute(Self::STOCK_TQSP_COORD_ADDR) };
+        unsafe { f() };
+    }
+
+    #[inline(always)]
+    unsafe fn call_stock_thr_post() {
+        let f: VoidTaskFn = unsafe { core::mem::transmute(Self::STOCK_THR_POST_ADDR) };
+        unsafe { f() };
+    }
+
+    #[inline(always)]
+    unsafe fn call_stock_igsp_final_iga() {
+        let f: VoidTaskFn = unsafe { core::mem::transmute(Self::STOCK_IGSP_FINAL_IGA_ADDR) };
+        unsafe { f() };
+    }
+
+    #[inline(always)]
+    unsafe fn call_stock_mis_inhibit() {
+        let f: VoidTaskFn = unsafe { core::mem::transmute(Self::STOCK_MIS_INHIBIT_ADDR) };
+        unsafe { f() };
+    }
+
+    #[inline(always)]
+    unsafe fn call_stock_mil_task() {
+        let f: VoidTaskFn = unsafe { core::mem::transmute(Self::STOCK_MIL_TASK_ADDR) };
+        unsafe { f() };
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

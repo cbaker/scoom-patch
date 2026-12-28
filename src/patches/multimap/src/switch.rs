@@ -1,12 +1,15 @@
 //! Cruise-stalk map-switching state machine and cluster tachometer display override.
 
+use crate::antilag::{RalInputs, RalState, step_ral_state};
 use crate::cal::{
     FlexFuelState, MultiMapCal, MultiMapState, STATE_MAGIC, TRIGGER_CRUISE_RESUME, clamp_map_slot,
     ensure_state_initialized,
 };
 use crate::flex::update_flex_weights;
 use core::ptr::{read_volatile, write_volatile};
-use simos18::signals::{FlexFuelSignals, MultiMapAsw, MultiMapSignals};
+use simos18::signals::{
+    EngineSignals, FlexFuelSignals, MultiMapAsw, MultiMapSignals, RollingAntilagSignals,
+};
 use simos18::state::{DEBOUNCE_LATCHED, poll_debounced_edge};
 
 /// Cruise control state `VLCSt_st_VW == 2` (active vehicle speed regulation).
@@ -119,6 +122,7 @@ unsafe fn read_switch_state(state: *const MultiMapState, active_map: u8) -> Mult
             menu_ticks: read_volatile(&raw const (*state).menu_ticks),
             last_map_put_sp: 0,
             flex: FlexFuelState::zeroed(),
+            ral: RalState::zeroed(),
         }
     }
 }
@@ -195,9 +199,12 @@ pub unsafe fn tach_override_value(
     })
 }
 
-/// Target-generic 10 ms cruise-stalk map-switching + flex-fuel weight refresh hook.
+/// Target-generic 10 ms cruise-stalk map-switching, flex-fuel weight refresh, and
+/// rolling-antilag state machine hook.
 #[inline(always)]
-pub unsafe fn run_cruise_task<T: MultiMapSignals + FlexFuelSignals + MultiMapAsw>(
+pub unsafe fn run_cruise_task<
+    T: EngineSignals + MultiMapSignals + FlexFuelSignals + RollingAntilagSignals + MultiMapAsw,
+>(
     state: *mut MultiMapState,
     cal: *const MultiMapCal,
 ) {
@@ -215,7 +222,36 @@ pub unsafe fn run_cruise_task<T: MultiMapSignals + FlexFuelSignals + MultiMapAsw
             vlc_state: T::read_vlc_state(),
         }
     };
-    if unsafe { step_switch_state(state, cal, inputs) } {
+    let menu_was_open = unsafe { read_volatile(&raw const (*state).menu_ticks) } > 0;
+    let allow_cruise_switch = unsafe { step_switch_state(state, cal, inputs) };
+    let menu_active =
+        menu_was_open || (unsafe { read_volatile(&raw const (*state).menu_ticks) } > 0);
+
+    let ral_inputs = unsafe {
+        RalInputs {
+            cruise_set: inputs.cruise_set,
+            cruise_resu: inputs.cruise_resu,
+            menu_active,
+            rpm_n: T::read_engine_speed_n(),
+            speed_kph: T::read_vehicle_speed_vs(),
+            gear: T::read_actual_gear(),
+            pedal_pv_av_h: T::read_pedal_pv_av_h(),
+            oil_temp: T::read_oil_temp_toil(),
+            coolant_temp: T::read_coolant_temp_tco(),
+            egt_tur_up: T::read_egt_tur_up(),
+            brake_pressed: T::read_brake_switch(),
+            clutch_pressed: T::read_clutch_switch(),
+            is_manual_trans: T::read_is_manual_trans(),
+            tqi_bas: T::read_tqi_bas(),
+        }
+    };
+    let (suppress_cruise_ral, clear_wot_gate) = unsafe { step_ral_state(state, cal, ral_inputs) };
+    if clear_wot_gate {
+        // Clear WOT override gate immediately on the activation tick before ar_thr_calc runs.
+        unsafe { T::write_wot_thr_gate_ena(0) };
+    }
+
+    if allow_cruise_switch && !suppress_cruise_ral {
         unsafe { T::call_stock_cruise_task() };
     }
 }
