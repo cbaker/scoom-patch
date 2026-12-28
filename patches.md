@@ -1,6 +1,6 @@
 # Scoom-Patch Feature Guide
 
-Open-source ECU patches built in Rust for **Continental Simos 18.1 (`S50` / MK7)** and **Simos 18.10 (`A05` / MK7.5)**. Designed to be safer, cleaner, and easier to live with than the public freeware binary patches—while staying completely transparent.
+Open-source ECU patches built in Rust for **Continental Simos 18.1 (`S50` / MK7)** and **Simos 18.10 (`A05` / MK7.5)**. Designed to be transparent, easy to stack, and pleasant to tune.
 
 > Want the deeper engineering breakdown or ECU jargon translated? Check out [README.md](README.md) and [glossary.md](glossary.md).
 
@@ -34,27 +34,27 @@ Open-source ECU patches built in Rust for **Continental Simos 18.1 (`S50` / MK7)
 ---
 
 ### `multimap` — Map Switching, Flex Fuel, & Quiet Rolling Antilag
-Switch between up to five custom maps right from your cruise-control stalk, with a live tachometer needle indicator and memory that survives turning the key off. Built-in ethanol flex-fuel blending smoothly adjusts boost, timing, fueling, port/direct injection split, and intake-temp ignition trim per map.
+Switch between up to five custom maps right from your cruise-control stalk, with a live tachometer needle indicator and memory that survives turning the key off. Built-in ethanol flex-fuel blending smoothly adjusts boost, timing, fueling, port/direct injection split, and intake-temp ignition trim—with **independent per-map enable toggles for each channel**.
 
-On top of that, it includes **quiet rolling antilag**—no harsh spark or cylinder cuts—tuned to stay smooth on both torque-based and max-boost setups, with safety limits for pedal, brake, clutch, speed, EGT, and cooldown. Compared to the public freeware multi-map patch, you get a cleaner footprint, real rolling antilag out of the box, per-map flex toggles, automatic TunerPro XDF generation, and community-auditable tests.
+Unlike the public freeware multi-map patch, this one also includes **quiet, non-SCC rolling antilag**: instead of violent spark or cylinder cuts, it pairs a **PI controller for throttle modulation** with a **P controller for ignition retard** (backed by EGT-compensated base timing and safety limits for pedal, brake, clutch, speed, EGT, and cooldown). It's built to stay smooth on both torque-based and max-boost tunes, and ships with built-in TunerPro XDF definitions that export automatically.
 
 ### `hsl` — High-Speed Logger
-Unlocks fast OBD memory logging and flashing support compatible with **SimosTools** and **VW_Flash**, including an engine-off safety-interlocked reboot into programming mode. Unlike the public freeware logger patch, it relocates automatically to stack cleanly with anything else, is unit-tested for buffer safety, and is built to keep community logger memory protected.
+Unlocks fast OBD memory logging and flashing support compatible with **SimosTools** and **VW_Flash**, including an engine-off safety-interlocked reboot into programming mode. Unlike the public freeware logger patch (which sits at a fixed flash address), it **auto-relocates** so it stacks cleanly alongside anything else, and adds hardened buffer-length bounds checks verified by unit tests.
 
 ### `swg` — Simple Wastegate
-Replaces the complicated factory turbine physics model with a straightforward **RPM × Target Boost** wastegate table—a huge win when dialing in a bigger turbo—while keeping factory valve-lift switching and safety controls intact. Lightweight, zero extra calibration clutter, and cleanly engineered for both `S50` and `A05` instead of fragile raw binary edits.
+Replaces the complicated factory turbine physics model with a straightforward **RPM × Target Boost** wastegate table for easier big-turbo tuning, while keeping factory valve-lift switching and safety controls intact.
 
 ### `cbrick` — Anti-Brick Crash Recovery
-A safety net for your ECU: if something crashes hard instead of performing a normal shutdown, the ECU stays in OBD-recoverable bootloader mode instead of endlessly boot-looping. Unlike the public freeware recovery patch, it is cleanly aligned, self-contained inside the bootloader (so it still works even if the engine app is erased), and exhaustively unit-tested against every possible reset state.
+A safety net for your ECU: after an abnormal crash or watchdog trap, it keeps the ECU in OBD-recoverable bootloader mode instead of endlessly boot-looping into a broken engine app. Normal shutdowns and power cycles pass straight through untouched.
 
 ### `cop_off` — Catalyst Overheating Torque-Limit Bypass
-Lifts the factory catalyst overheating power/torque ceiling (and GPF torque limit on Simos 18.10) that quietly holds back high-power builds, while keeping turbocharger overheating protection and fuel-enrichment cooling active. Delivered as a clean, auditable, reversible patch instead of an inline hex overwrite.
+Lifts the factory catalyst overheating power/torque ceiling (and GPF torque limit on Simos 18.10) that quietly holds back high-power builds, while keeping turbocharger overheating protection and fuel-enrichment cooling active.
 
 ### `free_sap` — Secondary Air Pump Disable
-Keeps the Secondary Air Pump output off on pump-deleted setups without disturbing the air valve or diagnostics. Replaces an unverified raw byte tweak with a readable, checksum-verified patch you can easily inspect, verify, or uninstall.
+Keeps the Secondary Air Pump output off on pump-deleted setups without disturbing the air valve or diagnostics.
 
 ### `immo_off` — Immobilizer Bypass
-Bypasses the software immobilizer check for bench testing, engine swaps, and dedicated motorsport builds (`A05` awaiting on-car verification). Same story as the rest of the suite: transparent, verified, and cleanly removable instead of an opaque hex edit.
+Bypasses the software immobilizer check for bench testing, engine swaps, and dedicated motorsport builds (`A05` awaiting on-car verification).
 
 ---
 
