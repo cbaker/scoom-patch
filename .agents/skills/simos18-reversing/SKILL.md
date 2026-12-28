@@ -26,6 +26,11 @@ description: >-
 - `reference/SC8S5031_C_OEM.a2l` (58 MiB) — Simos 18.1 (`SC8S500`, CAL at `0xA0800000`).
 - `reference/SCGA0531_C_OEM.a2l` (67 MiB) — Simos 18.10 (`SCGA050`, CBOOT at `0x80800000`, CAL at `0xA0820000`).
 - **Do not read whole `.a2l` files into context.** Query `MEASUREMENT` / `CHARACTERISTIC` / `FUNCTION` blocks with `rg`/`grep` or short Python scripts, then cross-check addresses in Ghidra (`get_xrefs_to` / `read_memory`) against the exact stock binary since OEM A2L versions can differ slightly in offsets.
+- **NEVER run `re.S` (`DOTALL`) regexes like `/begin ... .*? <target> .*? /end` across `.a2l` files.** Because `.*?` crosses `/end` boundaries, missing or late targets cause catastrophic `O(N²)` backtracking across 58–67 MiB and hang Python at 100% CPU for 10+ minutes.
+- **Fast `O(N)` lookup patterns**:
+  - Shell: `rg -i -B 5 -A 20 "<addr_or_symbol>" reference/<file>.a2l`
+  - Python (single/few targets): find the target first with `re.finditer(r"<target>", text, re.I)` or `str.find()`, then slice outward via `text.rfind("/begin ", 0, pos)` and `text.find("/end ", pos)`.
+  - Python (batch lookups): split once (`text.split("/begin ")`) or index into a `dict` in a single pass.
 
 ## 3. Recording Verified Findings & Adding a New Variant
 
