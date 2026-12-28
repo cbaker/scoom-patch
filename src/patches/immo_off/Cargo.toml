@@ -1,0 +1,22 @@
+[package]
+name = "immo_off"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Clean-room immo-off patch for Continental Simos 18 / 18.10 (S50 + A05)"
+
+[lib]
+name = "immo_off"
+path = "src/lib.rs"
+
+[lints]
+workspace = true
+
+[features]
+default = ["target-s50"]
+target-s50 = ["simos18/target-s50"]
+target-a05 = ["simos18/target-a05"]
+
+[dependencies]
+simos18 = { path = "../../simos18", default-features = false }

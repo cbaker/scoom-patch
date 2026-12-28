@@ -4,6 +4,7 @@ members = [
     "src/simos18",
     "src/patches/cbrick",
     "src/patches/multimap",
+    "src/patches/immo_off",
     "src/patches/swg",
     "src/stp",
 ]

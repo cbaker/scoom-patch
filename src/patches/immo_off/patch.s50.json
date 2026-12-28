@@ -1,0 +1,13 @@
+{
+  "name": "immo_off_s50",
+  "sw_id": "SC800S50",
+  "stock": "firmware/stock/5G0906259L__0002.bin",
+  "hooks": [
+    {
+      "enabled": true,
+      "address": "0x8011BC60",
+      "kind": "j",
+      "target_symbol": "scoom_immo_off_const"
+    }
+  ]
+}
