@@ -533,6 +533,7 @@ fn cmd_find_cave(args: &[String]) -> Result<(), String> {
         address: DEFAULT_PATCH_RAM_ORIGIN,
         max_size: DEFAULT_PATCH_RAM_LENGTH,
     });
+    cave::validate_patch_ram(ram_spec.address, ram_spec.max_size)?;
 
     let (code_addr, code_size, code_part) = resolve_selected_cave(
         &alloc,

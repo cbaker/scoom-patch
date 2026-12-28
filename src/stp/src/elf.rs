@@ -21,6 +21,7 @@ const SHT_PROGBITS: u32 = 1;
 const SHT_SYMTAB: u32 = 2;
 const SHT_STRTAB: u32 = 3;
 const SHT_RELA: u32 = 4;
+const SHT_NOBITS: u32 = 8;
 
 const SHF_ALLOC: u32 = 0x2;
 
@@ -178,6 +179,10 @@ pub fn parse_patch_elf(data: &[u8]) -> Result<ParsedPatchElf, String> {
     for (idx, (sh, name)) in shdrs.iter().zip(sec_names.iter()).enumerate() {
         if sh.sh_type == SHT_SYMTAB {
             symtab_idx = Some(idx);
+        }
+        if (sh.sh_flags & SHF_ALLOC) != 0 && sh.sh_type == SHT_NOBITS && sh.sh_size > 0 {
+            crate::cave::validate_patch_ram(sh.sh_addr, sh.sh_size)
+                .map_err(|e| format!("ELF section '{name}': {e}"))?;
         }
         if (sh.sh_flags & SHF_ALLOC) != 0 && sh.sh_type == SHT_PROGBITS {
             match name.as_str() {
@@ -490,5 +495,74 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn build_synthetic_nobits_elf(ram_addr: u32, ram_size: u32) -> Vec<u8> {
+        let shstrtab = b"\0.patch_ram\0.shstrtab\0";
+        let ehdr_size = 52u32;
+        let shdr_size = 40u32;
+        let shnum = 3u16; // NULL, .patch_ram, .shstrtab
+        let shstrtab_off = ehdr_size;
+        let shoff = ((shstrtab_off as usize + shstrtab.len()) + 3) & !3;
+
+        let mut buf = vec![0u8; shoff + (shnum as usize) * (shdr_size as usize)];
+        // ELF32 LE header
+        buf[0..4].copy_from_slice(ELF_MAGIC);
+        buf[4] = ELFCLASS32;
+        buf[5] = ELFDATA2LSB;
+        buf[6] = 1; // EV_CURRENT
+        buf[16..18].copy_from_slice(&ET_EXEC.to_le_bytes());
+        buf[32..36].copy_from_slice(&(shoff as u32).to_le_bytes());
+        buf[40..42].copy_from_slice(&(ehdr_size as u16).to_le_bytes());
+        buf[46..48].copy_from_slice(&(shdr_size as u16).to_le_bytes());
+        buf[48..50].copy_from_slice(&shnum.to_le_bytes());
+        buf[50..52].copy_from_slice(&2u16.to_le_bytes()); // e_shstrndx
+
+        // .shstrtab bytes
+        buf[shstrtab_off as usize..shstrtab_off as usize + shstrtab.len()]
+            .copy_from_slice(shstrtab);
+
+        let write_shdr = |out: &mut [u8],
+                          idx: usize,
+                          name: u32,
+                          ty: u32,
+                          flags: u32,
+                          addr: u32,
+                          off: u32,
+                          size: u32| {
+            let b = shoff + idx * (shdr_size as usize);
+            out[b..b + 4].copy_from_slice(&name.to_le_bytes());
+            out[b + 4..b + 8].copy_from_slice(&ty.to_le_bytes());
+            out[b + 8..b + 12].copy_from_slice(&flags.to_le_bytes());
+            out[b + 12..b + 16].copy_from_slice(&addr.to_le_bytes());
+            out[b + 16..b + 20].copy_from_slice(&off.to_le_bytes());
+            out[b + 20..b + 24].copy_from_slice(&size.to_le_bytes());
+        };
+
+        // Section 1: .patch_ram (SHT_NOBITS | SHF_ALLOC)
+        write_shdr(&mut buf, 1, 1, SHT_NOBITS, SHF_ALLOC, ram_addr, 0, ram_size);
+        // Section 2: .shstrtab (SHT_STRTAB)
+        write_shdr(
+            &mut buf,
+            2,
+            12,
+            SHT_STRTAB,
+            0,
+            0,
+            shstrtab_off,
+            shstrtab.len() as u32,
+        );
+        buf
+    }
+
+    #[test]
+    fn rejects_nobits_section_in_reserved_hsl_ram() {
+        let bad = build_synthetic_nobits_elf(0xB001_E700, 0x100);
+        let err = parse_patch_elf(&bad).unwrap_err();
+        assert!(err.contains(".patch_ram"), "got: {err}");
+        assert!(err.contains("SIMOSTOOLS_VW_FLASH_HSL"), "got: {err}");
+
+        let ok = build_synthetic_nobits_elf(0xD000_F900, 0x300);
+        assert!(parse_patch_elf(&ok).is_ok());
     }
 }

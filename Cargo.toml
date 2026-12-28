@@ -5,6 +5,7 @@ members = [
     "src/patches/cbrick",
     "src/patches/cop_off",
     "src/patches/free_sap",
+    "src/patches/hsl",
     "src/patches/multimap",
     "src/patches/immo_off",
     "src/patches/swg",

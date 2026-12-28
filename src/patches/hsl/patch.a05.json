@@ -1,0 +1,13 @@
+{
+  "name": "hsl_a05",
+  "sw_id": "SCGA050",
+  "stock": "firmware/stock/8V0906259Q__0002.bin",
+  "hooks": [
+    {
+      "enabled": true,
+      "address": "0x80035104",
+      "kind": "ptr32",
+      "target_symbol": "scoom_hsl_handler"
+    }
+  ]
+}

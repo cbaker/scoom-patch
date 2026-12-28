@@ -1,0 +1,13 @@
+{
+  "name": "hsl_s50",
+  "sw_id": "SC800S50",
+  "stock": "firmware/stock/5G0906259L__0002.bin",
+  "hooks": [
+    {
+      "enabled": true,
+      "address": "0x80056240",
+      "kind": "ptr32",
+      "target_symbol": "scoom_hsl_handler"
+    }
+  ]
+}
