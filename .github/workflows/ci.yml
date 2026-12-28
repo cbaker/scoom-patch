@@ -5,9 +5,12 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -16,18 +19,23 @@ jobs:
   rust-and-tools:
     name: Rust & Tooling Checks
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: rustfmt, clippy
           targets: riscv32i-unknown-none-elf
 
       - name: Rust cache
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
       - name: Check formatting
         run: cargo fmt --all -- --check
@@ -39,65 +47,79 @@ jobs:
         run: cargo test --workspace
 
       - name: "Check #![no_std] bare-metal targets (S50 & A05)"
+        shell: bash
         run: |
           cargo check -p simos18 --target riscv32i-unknown-none-elf --release
           cargo check -p simos18 --target riscv32i-unknown-none-elf --release --no-default-features --features target-a05
-          ./tools/build_patch.sh swg --stage=bc --target=s50
-          ./tools/build_patch.sh multimap --stage=bc --target=s50
-          ./tools/build_patch.sh multimap --stage=bc --target=a05
-          ./tools/build_patch.sh cbrick --stage=bc --target=s50
-          ./tools/build_patch.sh cbrick --stage=bc --target=a05
-          ./tools/build_patch.sh cop_off --stage=bc --target=s50
-          ./tools/build_patch.sh cop_off --stage=bc --target=a05
-          ./tools/build_patch.sh free_sap --stage=bc --target=s50
-          ./tools/build_patch.sh free_sap --stage=bc --target=a05
-          ./tools/build_patch.sh hsl --stage=bc --target=s50
-          ./tools/build_patch.sh hsl --stage=bc --target=a05
-          ./tools/build_patch.sh immo_off --stage=bc --target=s50
-          ./tools/build_patch.sh immo_off --stage=bc --target=a05
+          for NAME in swg multimap cbrick cop_off free_sap hsl immo_off; do
+            ./tools/build_patch.sh "${NAME}" --stage=bc --target=s50
+            ./tools/build_patch.sh "${NAME}" --stage=bc --target=a05
+          done
 
       - name: Validate shell & Python tooling and tracked .stp patches
+        shell: bash
         run: |
           bash -n tools/build_patch.sh ghidra/bootstrap.sh
-          for P in patches/swg.stp patches/multimap.stp patches/cbrick.stp patches/cop_off.stp patches/free_sap.stp patches/hsl.stp patches/immo_off.stp; do
-            OUT="$(cargo run --release -p stp -- inspect "${P}" --stock firmware/stock/5G0906259L__0002.bin)"
+          python3 -m py_compile tools/make_synthetic_stock.py
+
+          cargo build --release -p stp
+
+          shopt -s nullglob
+          for P in patches/*.stp; do
+            OUT="$(cargo run --release -p stp -- inspect "${P}")"
             echo "${OUT}"
-            grep -q "Stock Check: OK" <<<"${OUT}"
+            grep -q "CRC32: .* (OK)" <<<"${OUT}"
           done
-          cargo run --release -p stp -- inject patches/swg.stp patches/multimap.stp patches/cbrick.stp patches/cop_off.stp patches/free_sap.stp patches/hsl.stp --stock firmware/stock/5G0906259L__0002.bin -o /tmp/stacked_patched.bin
-          cargo run --release -p stp -- check patches/swg.stp patches/multimap.stp patches/cbrick.stp patches/cop_off.stp patches/free_sap.stp patches/hsl.stp --bin /tmp/stacked_patched.bin
-          cargo run --release -p stp -- remove patches/swg.stp patches/multimap.stp patches/cbrick.stp patches/cop_off.stp patches/free_sap.stp patches/hsl.stp --bin /tmp/stacked_patched.bin -o /tmp/stacked_cleaned.bin
-          cmp -s firmware/stock/5G0906259L__0002.bin /tmp/stacked_cleaned.bin
-          for P in patches/swg_a05.stp patches/multimap_a05.stp patches/cbrick_a05.stp patches/cop_off_a05.stp patches/free_sap_a05.stp patches/hsl_a05.stp patches/immo_off_a05.stp; do
-            OUT="$(cargo run --release -p stp -- inspect "${P}" --stock firmware/stock/8V0906259Q__0002.bin)"
-            echo "${OUT}"
-            grep -q "Stock Check: OK" <<<"${OUT}"
-          done
-          cargo run --release -p stp -- inject patches/swg_a05.stp patches/multimap_a05.stp patches/cbrick_a05.stp patches/cop_off_a05.stp patches/free_sap_a05.stp patches/hsl_a05.stp --stock firmware/stock/8V0906259Q__0002.bin -o /tmp/stacked_a05_patched.bin
-          cargo run --release -p stp -- check patches/swg_a05.stp patches/multimap_a05.stp patches/cbrick_a05.stp patches/cop_off_a05.stp patches/free_sap_a05.stp patches/hsl_a05.stp --bin /tmp/stacked_a05_patched.bin
-          cargo run --release -p stp -- remove patches/swg_a05.stp patches/multimap_a05.stp patches/cbrick_a05.stp patches/cop_off_a05.stp patches/free_sap_a05.stp patches/hsl_a05.stp --bin /tmp/stacked_a05_patched.bin -o /tmp/stacked_a05_cleaned.bin
-          cmp -s firmware/stock/8V0906259Q__0002.bin /tmp/stacked_a05_cleaned.bin
+
+          if [[ -f firmware/stock/5G0906259L__0002.bin ]]; then
+            for P in patches/swg.stp patches/multimap.stp patches/cbrick.stp patches/cop_off.stp patches/free_sap.stp patches/hsl.stp patches/immo_off.stp; do
+              OUT="$(cargo run --release -p stp -- inspect "${P}" --stock firmware/stock/5G0906259L__0002.bin)"
+              echo "${OUT}"
+              grep -q "Stock Check: OK" <<<"${OUT}"
+            done
+            cargo run --release -p stp -- inject patches/swg.stp patches/multimap.stp patches/cbrick.stp patches/cop_off.stp patches/free_sap.stp patches/hsl.stp --stock firmware/stock/5G0906259L__0002.bin -o /tmp/stacked_patched.bin
+            cargo run --release -p stp -- check patches/swg.stp patches/multimap.stp patches/cbrick.stp patches/cop_off.stp patches/free_sap.stp patches/hsl.stp --bin /tmp/stacked_patched.bin
+            cargo run --release -p stp -- remove patches/swg.stp patches/multimap.stp patches/cbrick.stp patches/cop_off.stp patches/free_sap.stp patches/hsl.stp --bin /tmp/stacked_patched.bin -o /tmp/stacked_cleaned.bin
+            cmp -s firmware/stock/5G0906259L__0002.bin /tmp/stacked_cleaned.bin
+          fi
+
+          if [[ -f firmware/stock/8V0906259Q__0002.bin ]]; then
+            for P in patches/swg_a05.stp patches/multimap_a05.stp patches/cbrick_a05.stp patches/cop_off_a05.stp patches/free_sap_a05.stp patches/hsl_a05.stp patches/immo_off_a05.stp; do
+              OUT="$(cargo run --release -p stp -- inspect "${P}" --stock firmware/stock/8V0906259Q__0002.bin)"
+              echo "${OUT}"
+              grep -q "Stock Check: OK" <<<"${OUT}"
+            done
+            cargo run --release -p stp -- inject patches/swg_a05.stp patches/multimap_a05.stp patches/cbrick_a05.stp patches/cop_off_a05.stp patches/free_sap_a05.stp patches/hsl_a05.stp --stock firmware/stock/8V0906259Q__0002.bin -o /tmp/stacked_a05_patched.bin
+            cargo run --release -p stp -- check patches/swg_a05.stp patches/multimap_a05.stp patches/cbrick_a05.stp patches/cop_off_a05.stp patches/free_sap_a05.stp patches/hsl_a05.stp --bin /tmp/stacked_a05_patched.bin
+            cargo run --release -p stp -- remove patches/swg_a05.stp patches/multimap_a05.stp patches/cbrick_a05.stp patches/cop_off_a05.stp patches/free_sap_a05.stp patches/hsl_a05.stp --bin /tmp/stacked_a05_patched.bin -o /tmp/stacked_a05_cleaned.bin
+            cmp -s firmware/stock/8V0906259Q__0002.bin /tmp/stacked_a05_cleaned.bin
+          fi
 
   tricore-pipeline:
     name: TriCore Patch Pipeline (llvm-cbe + tricore-elf-gcc)
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: riscv32i-unknown-none-elf
 
       - name: Rust cache
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
       - name: Build TriCore toolchain image (cached)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           file: docker/Dockerfile.tricore
@@ -105,53 +127,48 @@ jobs:
           tags: scoom-patch-tricore:latest
           load: true
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'type=gha,mode=max' || '' }}
 
-      - name: Build & pack swg, multimap, cbrick, cop_off, free_sap, hsl, and immo_off patches end-to-end (S50 & A05)
+      - name: Build, pack & verify all patches end-to-end against synthetic stock (S50 & A05)
+        shell: bash
         run: |
-          for NAME in swg multimap cbrick cop_off free_sap hsl immo_off; do
-            ./tools/build_patch.sh "${NAME}" --stage=stp --target=s50 --docker
-            OUT="$(cargo run --release -p stp -- inspect "patches/${NAME}.stp" --stock firmware/stock/5G0906259L__0002.bin)"
-            echo "${OUT}"
-            grep -q "Stock Check: OK" <<<"${OUT}"
+          cargo build --release -p stp
+          mkdir -p /tmp/ci-stock /tmp/ci-stp
+          python3 ./tools/make_synthetic_stock.py --target s50 --out /tmp/ci-stock/synthetic_s50.bin
+          python3 ./tools/make_synthetic_stock.py --target a05 --out /tmp/ci-stock/synthetic_a05.bin
+
+          for TARGET in s50 a05; do
+            STOCK="/tmp/ci-stock/synthetic_${TARGET}.bin"
+            OUT_DIR="/tmp/ci-stp/${TARGET}"
+            mkdir -p "${OUT_DIR}"
+
+            for NAME in swg multimap cbrick cop_off free_sap hsl immo_off; do
+              ./tools/build_patch.sh "${NAME}" --stage=elf --target="${TARGET}" --stock="${STOCK}" --docker
+              cargo run --release -p stp -- pack "src/patches/${NAME}/patch.${TARGET}.json" \
+                --stock "${STOCK}" \
+                --elf "build/${NAME}/${NAME}.elf" \
+                --symbols "build/${NAME}/${NAME}.sym" \
+                --out-stp "${OUT_DIR}/${NAME}.stp"
+              OUT="$(cargo run --release -p stp -- inspect "${OUT_DIR}/${NAME}.stp" --stock "${STOCK}")"
+              echo "${OUT}"
+              grep -q "Stock Check: OK" <<<"${OUT}"
+            done
+
+            STACKED=(
+              "${OUT_DIR}/swg.stp"
+              "${OUT_DIR}/multimap.stp"
+              "${OUT_DIR}/cbrick.stp"
+              "${OUT_DIR}/cop_off.stp"
+              "${OUT_DIR}/free_sap.stp"
+              "${OUT_DIR}/hsl.stp"
+            )
+            cargo run --release -p stp -- inject "${STACKED[@]}" --stock "${STOCK}" -o "${OUT_DIR}/stacked_patched.bin"
+            cargo run --release -p stp -- check "${STACKED[@]}" --bin "${OUT_DIR}/stacked_patched.bin"
+            cargo run --release -p stp -- remove "${STACKED[@]}" --bin "${OUT_DIR}/stacked_patched.bin" -o "${OUT_DIR}/stacked_cleaned.bin"
+            cmp -s "${STOCK}" "${OUT_DIR}/stacked_cleaned.bin"
+
+            cargo run --release -p stp -- inject "${OUT_DIR}/immo_off.stp" --stock "${STOCK}" -o "${OUT_DIR}/immo_patched.bin"
+            cargo run --release -p stp -- check "${OUT_DIR}/immo_off.stp" --bin "${OUT_DIR}/immo_patched.bin"
+            cargo run --release -p stp -- remove "${OUT_DIR}/immo_off.stp" --bin "${OUT_DIR}/immo_patched.bin" -o "${OUT_DIR}/immo_cleaned.bin"
+            cmp -s "${STOCK}" "${OUT_DIR}/immo_cleaned.bin"
           done
-          ./tools/build_patch.sh cop_off --stage=elf --target=a05 --docker
-          cargo run --release -p stp -- pack src/patches/cop_off/patch.a05.json \
-            --elf build/cop_off/cop_off.elf \
-            --symbols build/cop_off/cop_off.sym \
-            --out-stp /tmp/cop_off_a05.stp
-          OUT="$(cargo run --release -p stp -- inspect /tmp/cop_off_a05.stp --stock firmware/stock/8V0906259Q__0002.bin)"
-          echo "${OUT}"
-          grep -q "Stock Check: OK" <<<"${OUT}"
-          ./tools/build_patch.sh free_sap --stage=elf --target=a05 --docker
-          cargo run --release -p stp -- pack src/patches/free_sap/patch.a05.json \
-            --elf build/free_sap/free_sap.elf \
-            --symbols build/free_sap/free_sap.sym \
-            --out-stp /tmp/free_sap_a05.stp
-          OUT="$(cargo run --release -p stp -- inspect /tmp/free_sap_a05.stp --stock firmware/stock/8V0906259Q__0002.bin)"
-          echo "${OUT}"
-          grep -q "Stock Check: OK" <<<"${OUT}"
-          ./tools/build_patch.sh hsl --stage=elf --target=a05 --docker
-          cargo run --release -p stp -- pack src/patches/hsl/patch.a05.json \
-            --elf build/hsl/hsl.elf \
-            --symbols build/hsl/hsl.sym \
-            --out-stp /tmp/hsl_a05.stp
-          OUT="$(cargo run --release -p stp -- inspect /tmp/hsl_a05.stp --stock firmware/stock/8V0906259Q__0002.bin)"
-          echo "${OUT}"
-          grep -q "Stock Check: OK" <<<"${OUT}"
-          ./tools/build_patch.sh immo_off --stage=elf --target=a05 --docker
-          cargo run --release -p stp -- pack src/patches/immo_off/patch.a05.json \
-            --elf build/immo_off/immo_off.elf \
-            --symbols build/immo_off/immo_off.sym \
-            --out-stp /tmp/immo_off_a05.stp
-          OUT="$(cargo run --release -p stp -- inspect /tmp/immo_off_a05.stp --stock firmware/stock/8V0906259Q__0002.bin)"
-          echo "${OUT}"
-          grep -q "Stock Check: OK" <<<"${OUT}"
-          ./tools/build_patch.sh cbrick --stage=elf --target=a05 --docker
-          cargo run --release -p stp -- pack src/patches/cbrick/patch.a05.json \
-            --elf build/cbrick/cbrick.elf \
-            --symbols build/cbrick/cbrick.sym \
-            --out-stp /tmp/cbrick_a05.stp
-          OUT="$(cargo run --release -p stp -- inspect /tmp/cbrick_a05.stp --stock firmware/stock/8V0906259Q__0002.bin)"
-          echo "${OUT}"
-          grep -q "Stock Check: OK" <<<"${OUT}"

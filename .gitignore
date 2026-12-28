@@ -25,3 +25,8 @@ target/
 *.sym
 *.disasm
 *.tmp
+
+# Proprietary OEM firmware and A2L files (local only)
+firmware/stock/*.bin
+reference/*.a2l
+*.a2l

@@ -6,8 +6,8 @@ A reverse-engineering and custom-patch workspace for **Continental Simos 18 & 18
 
 ## Repository Layout
 
-- `firmware/stock/` — Unmodified stock ECU binaries (3 MiB or 4 MiB flat TC1791 dumps, e.g. `5G0906259L__0002.bin`) used as Ghidra baselines and patch targets.
-- `reference/` — Optional user-supplied OEM `.a2l` files for reverse-engineering (not tracked in git).
+- `firmware/stock/` — User-supplied unmodified stock ECU binaries (not tracked in git; see [firmware/stock/README.md](firmware/stock/README.md) for placement paths and synthetic test images).
+- `reference/` — Optional user-supplied OEM `.a2l` files for reverse-engineering (not tracked in git; see [reference/README.md](reference/README.md)).
 - `ghidra/` — Reproducible Ghidra project setup (`bootstrap.sh`), TC1791 memory map (`SetupSimos18MemoryMap.java`), and `.stp` annotation script (`AnnotateStpPatch.java`).
 - `src/simos18/` — `#![no_std]` Rust support crate (TC1791 memory map, volatile MMIO helpers, panic-free calibration math/interpolation, and per-box-code definitions under `src/targets/` such as `s50` and `a05`).
 - `src/patches/` — Custom `#![no_std]` Rust patch crates + `patch.json` manifests.
