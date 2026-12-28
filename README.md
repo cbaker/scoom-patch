@@ -1,6 +1,6 @@
 # scoom-patch
 
-A clean-room reverse-engineering and custom-patch workspace for **Continental Simos 18 & 18.10** ECUs (Infineon TriCore TC1791 — e.g. Simos 18.1 `SC800S50` / `5G0906259L__0002`, Simos 18.10 `SCGA050` / `SCGA0531`), set up to author custom patches in `#![no_std]` Rust, compile them for TC1791 via **Rust-to-C transpilation**, and inject `.stp` (**Scoom Patch**) files into firmware binaries using a native Rust CLI.
+A reverse-engineering and custom-patch workspace for **Continental Simos 18 & 18.10** ECUs (Infineon TriCore TC1791 — e.g. Simos 18.1 `SC800S50` / `5G0906259L__0002`, Simos 18.10 `SCGA050` / `SCGA0531`), set up to author custom patches in `#![no_std]` Rust, compile them for TC1791 via **Rust-to-C transpilation**, and inject `.stp` (**Scoom Patch**) files into firmware binaries using a native Rust CLI.
 
 > **New to ECU reverse-engineering jargon?** Check out [glossary.md](glossary.md) for plain-English ("explain like I'm 5") definitions of terms like *code cave*, *cal cave*, *hook*, *hunk*, *A2L*, *XDF*, and the Rust-to-TriCore pipeline.
 
@@ -88,3 +88,7 @@ cargo run --release -p stp -- create build/custom.bin --stock firmware/stock/<st
 | :--- | :--- | :--- | :--- | :--- |
 | `CODE_CAVE` (Primary) | `0x80131100–0x8013FA00` | `0x131100–0x13FA00` | ~58 KiB | `.text`, `.rodata` |
 | `CAL_CAVE` (Primary) | `0x8087CB10–0x8087FA00` | `0x27CB10–0x27FA00` | ~11.7 KiB | `.cal_cave` |
+
+## License
+
+This project is licensed under the **GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`)** — see [LICENSE](LICENSE) for full terms. Any project or codebase that incorporates this source code must also be open-sourced under the same license, both when distributing binaries/patches and when running modified versions as a network/hosted service.
