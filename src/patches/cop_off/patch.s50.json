@@ -1,0 +1,13 @@
+{
+  "name": "cop_off_s50",
+  "sw_id": "SC800S50",
+  "stock": "firmware/stock/5G0906259L__0002.bin",
+  "hooks": [
+    {
+      "enabled": true,
+      "address": "0x801B1F14",
+      "kind": "j",
+      "target_symbol": "scoom_cop_off_ohp_limit"
+    }
+  ]
+}

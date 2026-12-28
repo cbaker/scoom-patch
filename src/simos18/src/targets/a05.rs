@@ -5,7 +5,8 @@
 
 use crate::signals::{
     AxisLookupAsw, CbootRecovery, EngineSignals, FlexFuelAsw, FlexFuelSignals, Map2dLookupAsw,
-    MultiMapAsw, MultiMapSignals, RoRamVar, RollingAntilagAsw, RollingAntilagSignals, RwRamVar,
+    MultiMapAsw, MultiMapSignals, OhpTorqueLimit, RoRamVar, RollingAntilagAsw,
+    RollingAntilagSignals, RwRamVar,
 };
 
 /// Zero-sized target marker type for Simos 18.10 `SCGA050` (`8V0906259Q__0002`).
@@ -25,6 +26,10 @@ pub mod ram {
     pub const PEDAL_PV_AV_H_ADDR: usize = 0xB000_984C;
     /// `n` (`u16`) — Engine speed (RPM).
     pub const ENGINE_SPEED_N_ADDR: usize = 0xB000_9C7C;
+    /// `tqi_max_ohp` (`u16`, `LMU_RAM`) — Combined exhaust-component OHP indicated torque limit (`Nm = raw / 32`).
+    pub const TQI_MAX_OHP_ADDR: usize = 0xB000_AFA8;
+    /// `tqi_teg_max_tur` (`u16`, `LMU_RAM`) — Indicated torque limit due to turbine overheating prevention (`Nm = raw / 32`).
+    pub const TQI_TEG_MAX_TUR_ADDR: usize = 0xB000_AFAC;
     /// `maf_fg_cyl_ign[0][2]` (`u16`) — Fresh gas mass flow per stroke used for ignition maps.
     pub const IGN_LOAD_MAF_ADDR: usize = 0xB000_BBF4;
     /// `tqi_bas` (`i16`) — Basic indicated engine torque from actual cylinder airmass (`Nm = raw / 32`).
@@ -188,4 +193,9 @@ impl CbootRecovery for A05 {
     const RESET_REASON: RoRamVar<u8> = RoRamVar::new(ram::RESET_REASON_ADDR);
     const FATAL_RESET_MIN: u8 = 0xA4;
     const STOCK_CBOOT_VALIDATE_BLOCKS_ADDR: usize = fns::STOCK_CBOOT_VALIDATE_BLOCKS_ADDR;
+}
+
+impl OhpTorqueLimit for A05 {
+    const TQI_TEG_MAX_TUR: RoRamVar<u16> = RoRamVar::new(ram::TQI_TEG_MAX_TUR_ADDR);
+    const TQI_MAX_OHP: RwRamVar<u16> = RwRamVar::new(ram::TQI_MAX_OHP_ADDR);
 }
