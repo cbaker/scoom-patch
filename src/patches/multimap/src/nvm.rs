@@ -8,8 +8,8 @@ use crate::cal::{
 use core::ptr::{read_volatile, write_volatile};
 use simos18::signals::MultiMapAsw;
 
-/// Restore `active_map` from spare halfword `+40` of the stock 104-byte NVM block if valid,
-/// falling back to `cal.default_map` on first boot or untagged NVM data.
+/// Load `active_map` from spare halfword `+40` of the stock 104-byte NVM block,
+/// or fall back to `cal.default_map` if untagged or out of range.
 pub unsafe fn nvm_load_state(
     state: *mut MultiMapState,
     cal: *const MultiMapCal,
@@ -44,7 +44,7 @@ pub unsafe fn nvm_load_state(
     }
 }
 
-/// Persist `active_map` into spare halfword `+40` of the stock 104-byte NVM block.
+/// Save `active_map` to spare halfword `+40` of the stock 104-byte NVM block.
 pub unsafe fn nvm_store_state(
     state: *mut MultiMapState,
     cal: *const MultiMapCal,
@@ -57,13 +57,13 @@ pub unsafe fn nvm_store_state(
     }
 }
 
-/// Reset `MultiMapState` to `cal.default_map` when the ECU resets NVM defaults.
+/// Reset `MultiMapState` to `cal.default_map` on an NVM reset.
 pub unsafe fn nvm_reset_state(state: *mut MultiMapState, cal: *const MultiMapCal) {
     unsafe { write_volatile(&raw mut (*state).magic, 0) };
     let _ = unsafe { ensure_state_initialized(state, cal) };
 }
 
-/// Target-generic NVM load hook over any Simos 18 / 18.10 `T`.
+/// NVM load hook.
 #[inline(always)]
 pub unsafe fn run_nvm_load<T: MultiMapAsw>(
     state: *mut MultiMapState,
@@ -76,7 +76,7 @@ pub unsafe fn run_nvm_load<T: MultiMapAsw>(
     }
 }
 
-/// Target-generic NVM store hook over any Simos 18 / 18.10 `T`.
+/// NVM store hook.
 #[inline(always)]
 pub unsafe fn run_nvm_store<T: MultiMapAsw>(
     state: *mut MultiMapState,
@@ -89,7 +89,7 @@ pub unsafe fn run_nvm_store<T: MultiMapAsw>(
     }
 }
 
-/// Target-generic NVM default/reset hook over any Simos 18 / 18.10 `T`.
+/// NVM reset/default hook.
 #[inline(always)]
 pub unsafe fn run_nvm_reset<T: MultiMapAsw>(state: *mut MultiMapState, cal: *const MultiMapCal) {
     unsafe {

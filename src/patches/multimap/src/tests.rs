@@ -133,8 +133,7 @@ impl Map2dLookupAsw for MockEcu {
         _x_dist: *const u8,
         _y_dist: *const u8,
     ) -> u16 {
-        // When passed a non-null flex table (e.g., lambda_adder / torque_adder), read element 0
-        // unless it's the dummy stock map (sentinel 0xFFFF in tests).
+        // For flex tables (e.g., lambda_adder), return element 0 unless it's a stock map sentinel.
         let first = unsafe { *map_ptr };
         if first == 0xFFFF {
             MOCK_STOCK_PUT_SP.with(Cell::get)
@@ -994,7 +993,7 @@ fn flex_fuel_weights_interpolate_ethanol_content_and_scale_all_six_channels() {
     assert_eq!(out_itf, 96);
     assert_eq!(state.flex.last_ign_temp_fac, 96);
 
-    // 2. Switch to Map 1 (flex disabled) -> all channels pass stock values unmodified!
+    // 2. Switch to Map 1 (flex disabled): all channels pass stock values through unchanged.
     state.active_map = 1;
     MOCK_STOCK_U8_MAP.with(|c| c.set(100));
     assert_eq!(
@@ -1110,9 +1109,7 @@ fn resume_trigger_and_degenerate_cal_bounds_never_panic_or_overflow() {
     assert_eq!(MOCK_TACH_OUT.with(Cell::get), u16::MAX);
 }
 
-// ============================================================================
-// Quiet Non-SCC Rolling Antilag (RAL) Tests
-// ============================================================================
+// Rolling Antilag (RAL) tests
 
 fn ral_ready_inputs() -> RalInputs {
     RalInputs {
@@ -1150,7 +1147,7 @@ fn ral_disabled_by_default_and_respects_per_map_enable_and_safety_interlocks() {
     assert!(!sup);
     assert_eq!(state.ral.phase, RAL_PHASE_IDLE);
 
-    // Switch to Map 2 (index 1) -> test every single safety interlock blocks activation!
+    // Switch to Map 2 (index 1) and verify each interlock blocks activation.
     state.active_map = 1;
     type RalBlocker = (&'static str, fn(&mut RalInputs));
     let blockers: [RalBlocker; 11] = [
@@ -1187,7 +1184,7 @@ fn ral_disabled_by_default_and_respects_per_map_enable_and_safety_interlocks() {
     unsafe { step_ral_state(&raw mut state, &raw const cal, hot) };
     assert_eq!(state.ral.phase, RAL_PHASE_IDLE);
 
-    // On DSG (is_manual_trans == false), a floating clutch_pressed == true must NOT block RAL!
+    // On DSG (is_manual_trans == false), a floating clutch_pressed == true should not block RAL.
     let mut dsg_inp = ral_ready_inputs();
     dsg_inp.is_manual_trans = false;
     dsg_inp.clutch_pressed = true;
@@ -1219,7 +1216,7 @@ fn ral_post_map_confirm_set_lockout_prevents_accidental_activation() {
     assert!(state.menu_ticks > 0);
     assert_eq!(state.ral.phase, RAL_PHASE_IDLE);
 
-    // Release Cancel and press SET to confirm map while at WOT — must confirm map, NOT enter RAL!
+    // Release Cancel and press SET to confirm map while at WOT; should confirm map, not enter RAL.
     MOCK_CRUISE_OFF.with(|c| c.set(false));
     MOCK_CRUISE_SET.with(|c| c.set(true));
     unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
@@ -1227,11 +1224,11 @@ fn ral_post_map_confirm_set_lockout_prevents_accidental_activation() {
     assert_eq!(state.ral.phase, RAL_PHASE_IDLE);
     assert_eq!(state.ral.button_lockout, 1);
 
-    // Keeping SET held on subsequent ticks must remain locked out!
+    // Holding SET on subsequent ticks stays locked out.
     unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
     assert_eq!(state.ral.phase, RAL_PHASE_IDLE);
 
-    // Release SET -> clears lockout; next press enters RAL cleanly!
+    // Release SET to clear lockout; next press enters RAL.
     MOCK_CRUISE_SET.with(|c| c.set(false));
     unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
     assert_eq!(state.ral.button_lockout, 0);
@@ -1239,7 +1236,7 @@ fn ral_post_map_confirm_set_lockout_prevents_accidental_activation() {
     MOCK_CRUISE_SET.with(|c| c.set(true));
     unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
     assert_eq!(state.ral.phase, RAL_PHASE_ACTIVE);
-    // WOT gate must be cleared immediately on the activation tick!
+    // WOT gate must be cleared immediately on the activation tick.
     assert_eq!(MOCK_WOT_GATE_ENA.with(Cell::get), 0);
 }
 
@@ -1264,7 +1261,7 @@ fn ral_mooned_torque_max_boost_tune_bumpless_entry_pi_slew_wot_gate_and_crisp_re
     assert_eq!(MOCK_TQI_SP_SLOW.with(Cell::get), 30_400);
     assert_eq!(MOCK_WOT_GATE_ENA.with(Cell::get), 1);
 
-    // Press SET at WOT -> RAL enters, initializing cap from physical tqi_bas (340 Nm), NOT 950 Nm!
+    // Press SET at WOT: cap starts from physical tqi_bas (340 Nm), not 950 Nm.
     MOCK_CRUISE_SET.with(|c| c.set(true));
     unsafe {
         run_cruise_task::<MockEcu>(&raw mut state, &raw const cal);
@@ -1273,14 +1270,14 @@ fn ral_mooned_torque_max_boost_tune_bumpless_entry_pi_slew_wot_gate_and_crisp_re
     }
     assert_eq!(state.ral.phase, RAL_PHASE_ACTIVE);
     assert_eq!(state.ral.target_rpm, 3500);
-    assert_eq!(state.ral.tqi_slow_cap, 10_880); // 340 Nm bumpless!
+    assert_eq!(state.ral.tqi_slow_cap, 10_880); // 340 Nm bumpless
     assert_eq!(MOCK_TQI_SP_SLOW.with(Cell::get), 10_880);
-    assert_eq!(MOCK_WOT_GATE_ENA.with(Cell::get), 0); // WOT forced-open gate disabled!
+    assert_eq!(MOCK_WOT_GATE_ENA.with(Cell::get), 0); // WOT forced-open gate disabled
     // Stock cruise task must be suppressed while RAL is active.
     assert_eq!(MOCK_CRUISE_CALLS.with(Cell::get), 0);
 
-    // RPM creeps +200 RPM above target -> slow PI pulls tqi_slow_cap down, strictly slew-limited
-    // by tqi_slew_down (350 Nm/s = 112 raw/tick) so DV never pops!
+    // RPM creeps +200 RPM above target: slow PI pulls tqi_slow_cap down, limited by
+    // tqi_slew_down (350 Nm/s = 112 raw/tick) so DV doesn't pop.
     MOCK_RPM.with(|c| c.set(3700));
     unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
     assert_eq!(state.ral.tqi_slow_cap, 10_880 - 112);
@@ -1290,7 +1287,7 @@ fn ral_mooned_torque_max_boost_tune_bumpless_entry_pi_slew_wot_gate_and_crisp_re
         unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
     }
     assert_eq!(state.ral.tqi_slow_cap, cal.ral.min_tqi_slow);
-    // Conditional-integration anti-windup must freeze tqi_i_acc once saturated at min_tqi_slow!
+    // Conditional-integration anti-windup freezes tqi_i_acc once saturated at min_tqi_slow.
     let frozen_i = state.ral.tqi_i_acc;
     for _ in 0..40 {
         unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
@@ -1298,20 +1295,19 @@ fn ral_mooned_torque_max_boost_tune_bumpless_entry_pi_slew_wot_gate_and_crisp_re
     assert_eq!(state.ral.tqi_slow_cap, cal.ral.min_tqi_slow);
     assert_eq!(state.ral.tqi_i_acc, frozen_i);
 
-    // Sudden pedal lift while still clamped: stock_tqi_sp_slow drops to 0 -> run_ral_tqsp MUST NOT
-    // increase tqi_sp_slow above stock (fail-safe min)!
+    // Sudden pedal lift while clamped: stock_tqi_sp_slow drops to 0, run_ral_tqsp must not raise it.
     MOCK_STOCK_TQI_SLOW.with(|c| c.set(0));
     unsafe { run_ral_tqsp::<MockEcu>(&raw mut state, &raw const cal) };
     assert_eq!(MOCK_TQI_SP_SLOW.with(Cell::get), 0);
 
-    // Restore mooned WOT stock torque and release SET -> fast throttle release unlocks within ~50 ms!
+    // Restore mooned WOT stock torque and release SET: throttle unlocks in ~50 ms.
     MOCK_STOCK_TQI_SLOW.with(|c| c.set(30_400));
     MOCK_RPM.with(|c| c.set(3500));
     MOCK_CRUISE_SET.with(|c| c.set(false));
     unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
     assert_eq!(state.ral.phase, RAL_PHASE_RAMP_OUT);
 
-    // Release slew 8000 Nm/s = 2560 raw/tick: 3840 -> 14400 takes 5 ticks (50 ms) regardless of 950 Nm moon!
+    // Release slew 8000 Nm/s = 2560 raw/tick: 3840 -> 14400 takes 5 ticks (50 ms) even with 950 Nm moon.
     for _ in 0..5 {
         unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
     }
@@ -1320,8 +1316,8 @@ fn ral_mooned_torque_max_boost_tune_bumpless_entry_pi_slew_wot_gate_and_crisp_re
         run_ral_tqsp::<MockEcu>(&raw mut state, &raw const cal);
         run_ral_thr_post::<MockEcu>(&raw mut state, &raw const cal);
     }
-    assert_eq!(MOCK_TQI_SP_SLOW.with(Cell::get), 30_400); // Full mooned WOT restored!
-    assert_eq!(MOCK_WOT_GATE_ENA.with(Cell::get), 1); // WOT gate restored!
+    assert_eq!(MOCK_TQI_SP_SLOW.with(Cell::get), 30_400); // Full mooned WOT restored
+    assert_eq!(MOCK_WOT_GATE_ENA.with(Cell::get), 1); // WOT gate restored
 
     // Finish ignition/boost ramp-out (10 ticks total) -> returns to IDLE and stock cruise resumes.
     for _ in 0..8 {
@@ -1364,17 +1360,17 @@ fn ral_crank_sync_ignition_egt_curve_fast_trim_boost_override_and_lambda_ceiling
     assert_eq!(MOCK_IGA_AV.with(Cell::get), [47, 47, 47, 47]);
 
     // Fast crank-sync RPM trim: RPM climbs +100 RPM above 3500 target (err = -100)
-    // trim = (-100 * 8 * 8) / 300 = -21 raw -> 47 - 21 = 26 -> floored by ign_min_floor (28)!
+    // trim = (-100 * 8 * 8) / 300 = -21 raw -> 47 - 21 = 26, floored by ign_min_floor (28).
     MOCK_RPM.with(|c| c.set(3600));
     unsafe { run_ral_iga::<MockEcu>(&raw mut state, &raw const cal) };
     assert_eq!(MOCK_IGA_AV.with(Cell::get), [28, 28, 28, 28]);
 
-    // RPM dips -50 RPM below 3500 target (err = +50) -> trim = (50 * 8 * 8) / 300 = +10 -> 47 + 10 = 57!
+    // RPM dips -50 RPM below 3500 target (err = +50) -> trim = (50 * 8 * 8) / 300 = +10 -> 47 + 10 = 57.
     MOCK_RPM.with(|c| c.set(3450));
     unsafe { run_ral_iga::<MockEcu>(&raw mut state, &raw const cal) };
     assert_eq!(MOCK_IGA_AV.with(Cell::get), [57, 57, 57, 57]);
 
-    // Retard-only guarantee: if stock_iga_av is already more retarded (e.g. 40), never advance!
+    // Retard-only: if stock_iga_av is already more retarded (e.g. 40), don't advance.
     MOCK_STOCK_IGA_AV.with(|c| c.set([40, 40, 40, 40]));
     unsafe { run_ral_iga::<MockEcu>(&raw mut state, &raw const cal) };
     assert_eq!(MOCK_IGA_AV.with(Cell::get), [40, 40, 40, 40]);
@@ -1391,7 +1387,7 @@ fn ral_crank_sync_ignition_egt_curve_fast_trim_boost_override_and_lambda_ceiling
     assert_eq!(MOCK_IGA_AV.with(Cell::get), [79, 79, 79, 79]);
 
     // Boost pre-spool on Map 1 (2000 hPa ceiling): stock part-load put_sp = 1200 hPa (14472 raw),
-    // RAL target at 3500 RPM is 2150 hPa (25929), capped to Map 1's 2000 hPa (24120)!
+    // RAL target at 3500 RPM is 2150 hPa (25929), capped to Map 1's 2000 hPa (24120).
     let put_sentinel = [0xFFFFu16];
     let dummy_dist = [0u8; 4];
     MOCK_STOCK_PUT_SP.with(|c| c.set(14_472));
@@ -1406,7 +1402,7 @@ fn ral_crank_sync_ignition_egt_curve_fast_trim_boost_override_and_lambda_ceiling
     };
     assert_eq!(out_m1, 24_120);
 
-    // On Map 2 (3000 hPa ceiling), RAL hits full 2150 hPa (25929 raw)!
+    // On Map 2 (3000 hPa ceiling), RAL hits full 2150 hPa (25929 raw).
     state.active_map = 1;
     let out_m2 = unsafe {
         run_put_sp_lookup::<MockEcu>(
@@ -1419,7 +1415,7 @@ fn ral_crank_sync_ignition_egt_curve_fast_trim_boost_override_and_lambda_ceiling
     };
     assert_eq!(out_m2, 25_929);
 
-    // Lambda ceiling (0.800 = 819 raw): enriches 1.000 (1024) down to 819, never leans out 0.750 (768)!
+    // Lambda ceiling (0.800 = 819 raw): enriches 1.000 (1024) down to 819, leaves 0.750 (768) alone.
     let lam_sentinel = [0xFFFEu16];
     MOCK_STOCK_U16_MAP.with(|c| c.set(1024));
     let lam_enriched = unsafe {
@@ -1472,14 +1468,14 @@ fn ral_timeout_egt_abort_cooldown_misfire_tail_and_mil_blink() {
     assert_eq!(MOCK_MIL_LAMP.with(Cell::get), 1);
     assert_eq!(MOCK_MIS_INH.with(Cell::get), 1);
 
-    // After RAL_MIL_BLINK_HALF_PERIOD_TICKS (20) ticks, MIL phase toggles to 0!
+    // After RAL_MIL_BLINK_HALF_PERIOD_TICKS (20) ticks, MIL phase toggles to 0.
     for _ in 0..RAL_MIL_BLINK_HALF_PERIOD_TICKS {
         unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
     }
     unsafe { run_ral_mil::<MockEcu>(&raw mut state, &raw const cal) };
     assert_eq!(MOCK_MIL_LAMP.with(Cell::get), 0);
 
-    // Run until max_duration_ticks (25) triggers timeout -> RampOut -> Cooldown!
+    // Run until max_duration_ticks (25) triggers timeout -> RampOut -> Cooldown.
     for _ in 0..6 {
         unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
     }
@@ -1487,7 +1483,7 @@ fn ral_timeout_egt_abort_cooldown_misfire_tail_and_mil_blink() {
     assert_eq!(state.ral.abort_reason, RAL_EXIT_TIMEOUT);
     assert_eq!(state.ral.button_lockout, 1);
 
-    // Next tick finishes RampOut -> enters Cooldown; stock MIL restores 0; misfire tail still active!
+    // Next tick finishes RampOut -> Cooldown; stock MIL restores 0; misfire tail stays active.
     unsafe {
         run_cruise_task::<MockEcu>(&raw mut state, &raw const cal);
         run_ral_mil::<MockEcu>(&raw mut state, &raw const cal);
@@ -1504,14 +1500,14 @@ fn ral_timeout_egt_abort_cooldown_misfire_tail_and_mil_blink() {
     unsafe { run_ral_mis_inh::<MockEcu>(&raw mut state, &raw const cal) };
     assert_eq!(MOCK_MIS_INH.with(Cell::get), 0);
 
-    // Finish Cooldown while still holding SET -> enters Idle but button_lockout prevents re-trigger!
+    // Finish Cooldown while holding SET -> Idle, but button_lockout prevents re-trigger.
     for _ in 0..6 {
         unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
     }
     assert_eq!(state.ral.phase, RAL_PHASE_IDLE);
     assert_eq!(state.ral.button_lockout, 1);
 
-    // Release SET, re-press SET -> enters Active; now trigger EGT hard abort!
+    // Release SET, re-press SET -> Active; trigger EGT hard abort.
     MOCK_CRUISE_SET.with(|c| c.set(false));
     unsafe { run_cruise_task::<MockEcu>(&raw mut state, &raw const cal) };
     MOCK_CRUISE_SET.with(|c| c.set(true));

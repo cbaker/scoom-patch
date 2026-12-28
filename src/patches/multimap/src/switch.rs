@@ -15,7 +15,7 @@ use simos18::state::{DEBOUNCE_LATCHED, poll_debounced_edge};
 /// Cruise control state `VLCSt_st_VW == 2` (active vehicle speed regulation).
 pub const VLC_STATE_ACTIVE_CONTROL: u8 = 2;
 
-/// Snapshot of live cruise-stalk inputs sampled on each 10 ms cruise task tick.
+/// Cruise-stalk inputs read on each 10 ms tick.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SwitchInputs {
     pub cruise_off: bool,
@@ -106,7 +106,7 @@ fn step_menu_open(s: &mut MultiMapState, cfg: SwitchConfig, inp: SwitchInputs) {
     }
 }
 
-/// Read switch-owned fields individually (avoids wide volatile struct loads in `llvm-cbe`).
+/// Read switch fields one by one so `llvm-cbe` doesn't emit a wide volatile struct load.
 #[inline(always)]
 unsafe fn read_switch_state(state: *const MultiMapState, active_map: u8) -> MultiMapState {
     unsafe {
@@ -127,7 +127,7 @@ unsafe fn read_switch_state(state: *const MultiMapState, active_map: u8) -> Mult
     }
 }
 
-/// Write back only switch-owned fields so `last_map_put_sp` and `flex` are never clobbered.
+/// Write back only switch fields so `last_map_put_sp` and `flex` aren't clobbered.
 #[inline(always)]
 unsafe fn write_switch_state(state: *mut MultiMapState, s: &MultiMapState) {
     unsafe {
@@ -142,10 +142,10 @@ unsafe fn write_switch_state(state: *mut MultiMapState, s: &MultiMapState) {
     }
 }
 
-/// Advance the 10 ms map-switching state machine by one tick.
+/// Step the 10 ms map-switching state machine.
 ///
-/// Returns `true` if the stock cruise-control task should execute on this tick, or `false`
-/// when stock cruise button processing should be suppressed while selecting a map.
+/// Returns `true` if the stock cruise task should still run on this tick, or `false`
+/// to suppress stock cruise buttons while picking a map.
 pub unsafe fn step_switch_state(
     state: *mut MultiMapState,
     cal: *const MultiMapCal,
@@ -176,7 +176,7 @@ pub unsafe fn step_switch_state(
     !menu_active || (inp.vlc_state == VLC_STATE_ACTIVE_CONTROL && inp.cruise_main)
 }
 
-/// Compute tachometer override (`NDispOptm_n_VW`) when the map-select menu is open.
+/// Tachometer override (`NDispOptm_n_VW`) while the map-select menu is open.
 pub unsafe fn tach_override_value(
     state: *mut MultiMapState,
     cal: *const MultiMapCal,
@@ -199,8 +199,7 @@ pub unsafe fn tach_override_value(
     })
 }
 
-/// Target-generic 10 ms cruise-stalk map-switching, flex-fuel weight refresh, and
-/// rolling-antilag state machine hook.
+/// 10 ms cruise task hook: updates flex weights, map-switching menu, and rolling antilag.
 #[inline(always)]
 pub unsafe fn run_cruise_task<
     T: EngineSignals + MultiMapSignals + FlexFuelSignals + RollingAntilagSignals + MultiMapAsw,
@@ -247,7 +246,7 @@ pub unsafe fn run_cruise_task<
     };
     let (suppress_cruise_ral, clear_wot_gate) = unsafe { step_ral_state(state, cal, ral_inputs) };
     if clear_wot_gate {
-        // Clear WOT override gate immediately on the activation tick before ar_thr_calc runs.
+        // Drop the WOT override gate on entry so ar_thr_calc sees it on this tick.
         unsafe { T::write_wot_thr_gate_ena(0) };
     }
 
@@ -256,7 +255,7 @@ pub unsafe fn run_cruise_task<
     }
 }
 
-/// Target-generic cluster tachometer display hook over any Simos 18 / 18.10 `T`.
+/// Cluster tachometer display hook.
 #[inline(always)]
 pub unsafe fn run_tach_display<T: MultiMapSignals + MultiMapAsw>(
     state: *mut MultiMapState,

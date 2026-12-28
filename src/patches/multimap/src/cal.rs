@@ -56,7 +56,7 @@ pub const DEFAULT_UNITY_WEIGHT: [u8; FLEX_WEIGHT_AXIS_LEN] =
 
 /// Default non-limiting `put_sp` ceiling (`4000.0 hPa` * `12.060177 LSB/hPa` = `48241`).
 pub const PUT_SP_DEFAULT_4000_HPA_RAW: u16 = 48_241;
-/// Default MQB tachometer step per map slot (`NDispOptm_n_VW`, `0.25 RPM/LSB` + gauge offset ≈ 1000 RPM).
+/// Default MQB tachometer step per map slot (`NDispOptm_n_VW`, `0.25 RPM/LSB` + gauge offset ~1000 RPM).
 pub const DEFAULT_TACH_STEP_RAW: u16 = 4_064;
 
 /// Magic word guarding uninitialized `(NOLOAD)` DSPR `.patch_ram` on cold boot (`"SCMM"`).
@@ -105,9 +105,9 @@ impl FlexMapEnables {
     }
 }
 
-/// Flash-resident (`CAL_CAVE`) flex-fuel calibration block (`794` B on S50, `826` B on A05, zero padding).
+/// Flash-resident (`CAL_CAVE`) flex-fuel calibration block (`794` B on S50, `826` B on A05).
 ///
-/// All `u16` tables are grouped first for strict 2-byte alignment with zero hidden padding.
+/// `u16` tables come first so the struct stays 2-byte aligned with no hidden padding.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FlexFuelCal {
@@ -121,12 +121,12 @@ pub struct FlexFuelCal {
     pub mpi_adder: [u8; FLEX_MPI_LEN],
     /// Shared 8-point ethanol content X-axis (`fac_afu_ratio`, `0..=128` -> `0%..=100%`).
     pub eth_axis: [u8; FLEX_WEIGHT_AXIS_LEN],
-    /// Per-channel 8-point ethanol-to-weight curves (`Q7`: `0 = 0.0`, `128 = 1.0`, `255 ≈ 1.992`).
+    /// Per-channel 8-point ethanol-to-weight curves (`Q7`: `0 = 0.0`, `128 = 1.0`, `255 ~ 1.992`).
     /// Indexed by `WEIGHT_PUT_SP..=WEIGHT_IGN_TEMP_FAC`.
     pub weights: [[u8; FLEX_WEIGHT_AXIS_LEN]; FLEX_NUM_WEIGHTS],
     /// Per-map flex-fuel enable matrix (`[map_slot]`).
     pub map_enables: [FlexMapEnables; NUM_MAPS],
-    /// Explicit trailing alignment byte so `FlexFuelCal` has even size with zero hidden padding.
+    /// Trailing byte to keep `FlexFuelCal` an even size without implicit padding.
     pub _reserved: u8,
 }
 
@@ -152,7 +152,7 @@ impl FlexFuelCal {
     }
 }
 
-/// Flash-resident (`CAL_CAVE`) calibration block for `multimap` (`1896` B S50 / `1928` B A05, zero padding).
+/// Flash-resident (`CAL_CAVE`) calibration block for `multimap` (`1896` B S50 / `1928` B A05).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MultiMapCal {
@@ -168,7 +168,7 @@ pub struct MultiMapCal {
     pub enter_hold_ticks: u16,
     /// Menu auto-commit timeout in 10 ms ticks (default `300` = 3.0 s).
     pub menu_timeout_ticks: u16,
-    /// Cluster tachometer step per 1-based map slot (`NDispOptm_n_VW`, default `4064` ≈ 1000 RPM).
+    /// Cluster tachometer step per 1-based map slot (`NDispOptm_n_VW`, default `4064`, ~1000 RPM).
     pub tach_step_raw: u16,
     /// Shared 12-point X axis: engine speed `N` in RPM (`1.0 RPM/LSB`).
     pub put_sp_x_n_rpm: [u16; PUT_SP_X_LEN],
@@ -204,7 +204,7 @@ impl MultiMapCal {
     }
 }
 
-/// Runtime flex-fuel weights and diagnostic observables inside `PATCH_RAM` (`16` bytes, zero padding).
+/// Runtime flex-fuel weights and last-applied values in `PATCH_RAM` (`16` bytes, 4-byte aligned).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FlexFuelState {
@@ -218,13 +218,13 @@ pub struct FlexFuelState {
     pub last_mpi_adder: u8,
     /// Latest applied `ip_iga_bas_temp_pos_fac` scaled output (diagnostic).
     pub last_ign_temp_fac: u8,
-    /// Explicit alignment padding byte.
+    /// Padding byte.
     pub _pad: u8,
     /// Latest applied `put_sp` flex delta (signed raw `12.060177 LSB/hPa`).
     pub last_put_sp_delta: i16,
     /// Latest applied lambda flex delta (signed raw).
     pub last_lambda_delta: i16,
-    /// Reserved diagnostic halfword (keeps `FlexFuelState` 16 bytes / 4-byte aligned).
+    /// Keeps `FlexFuelState` 16 bytes / 4-byte aligned.
     pub _reserved: u16,
 }
 
@@ -244,7 +244,7 @@ impl FlexFuelState {
     }
 }
 
-/// Uninitialized DSPR scratch-RAM state (`PATCH_RAM`, `60` bytes, 4-byte aligned, zero padding).
+/// Uninitialized DSPR state in `PATCH_RAM` (`60` bytes, 4-byte aligned).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MultiMapState {
@@ -266,9 +266,9 @@ pub struct MultiMapState {
     pub enter_hold_count: u16,
     /// Remaining 10 ms ticks before auto-committing `pending_map` (`0` = menu closed).
     pub menu_ticks: u16,
-    /// Latest per-map `(N, gear)` `put_sp` target lookup result (diagnostic RAM observable).
+    /// Last per-map `(N, gear)` `put_sp` target lookup result (for logging).
     pub last_map_put_sp: u16,
-    /// Live flex-fuel weights and channel diagnostics.
+    /// Live flex-fuel weights and last-applied values.
     pub flex: FlexFuelState,
     /// Live quiet non-SCC rolling antilag controller state.
     pub ral: RalState,
@@ -293,7 +293,7 @@ impl MultiMapState {
     }
 }
 
-/// Sync wrapper placing mutable patch state in `.patch_ram` without `static mut` references.
+/// Wrapper holding mutable state in `.patch_ram` without `static mut`.
 pub type StateCell = PatchStateCell<MultiMapState>;
 
 #[inline(always)]
@@ -346,8 +346,7 @@ pub(crate) unsafe fn reset_flex_state(state: *mut MultiMapState) {
     }
 }
 
-/// Initialize `state` deterministically if `.patch_ram` has not yet been initialized.
-/// Always clamps `active_map` and `pending_map` to `< map_count`.
+/// Initializes `state` on first boot (bad magic) and clamps `active_map` below `map_count`.
 pub unsafe fn ensure_state_initialized(
     state: *mut MultiMapState,
     cal: *const MultiMapCal,

@@ -1,11 +1,10 @@
-//! Flex-fuel ethanol weighting and core tuning adder channels (`put_sp`, `ign`, `lambda`,
-//! `torque_max`, `mpi`, and `ign_temp_pos_fac`).
+//! Flex-fuel ethanol weighting and adder channels (`put_sp`, `ign`, `lambda`, `mpi`, and
+//! `ign_temp_pos_fac`).
 //!
-//! Flex-fuel weighting and adder model:
-//! - Ethanol content (`fac_afu_ratio`, `u8`, `0..=128` -> `0%..=100%`) is mapped through
-//!   6 independent 8-point Q7 (`128 == 1.0x`) weight curves on every 10 ms tick.
-//! - Each of the 5 map slots has independent per-channel enable flags (`FlexMapEnables`).
-//! - Signed adder tables use offset-binary encoding (`0x8000` for `u16`, `95` for ignition `u8`,
+//! - Ethanol content (`fac_afu_ratio`, `u8`, `0..=128` -> `0%..=100%`) runs through 5
+//!   independent 8-point Q7 (`128 == 1.0x`) weight curves every 10 ms.
+//! - Each of the 5 map slots has per-channel enable flags (`FlexMapEnables`).
+//! - Signed adder tables are offset-binary (`0x8000` for `u16`, `95` for ignition `u8`,
 //!   `128` for MPI `u8`), scaled by `(signed_adder * weight) / 128` (truncated toward zero).
 
 use crate::antilag::{apply_ral_lambda, apply_ral_put_sp};
@@ -23,7 +22,7 @@ use simos18::signals::{
     AxisLookupAsw, EngineSignals, FlexFuelAsw, FlexFuelSignals, Map2dLookupAsw, MultiMapSignals,
 };
 
-/// Refresh all 6 Q7 flex-fuel weights in `state.flex.weights` from live `ethanol_ratio` (`0..=128`).
+/// Update all 5 Q7 flex-fuel weights in `state.flex.weights` from `ethanol_ratio` (`0..=128`).
 pub unsafe fn update_flex_weights(
     state: *mut MultiMapState,
     cal: *const MultiMapCal,
@@ -42,8 +41,8 @@ pub unsafe fn update_flex_weights(
     }
 }
 
-/// Evaluate the active map's 2D `(X = N, Y = gear)` `put_sp` setpoint + flex-fuel adder,
-/// then cap `stock_put_sp` so part-throttle and stock protection limits remain intact.
+/// Look up the active map's `(X = N, Y = gear)` `put_sp` ceiling plus flex adder,
+/// then cap `stock_put_sp` so part-throttle and stock limits still apply.
 pub unsafe fn evaluate_map_put_sp(
     state: *mut MultiMapState,
     cal: *const MultiMapCal,
@@ -88,7 +87,7 @@ pub unsafe fn evaluate_map_put_sp(
     unsafe { apply_ral_put_sp(state, cal, normal_put_sp, effective_map_put_sp, rpm_n) }
 }
 
-/// Apply the weighted flex-fuel ignition adder (`offset 95`, `0.375 deg/LSB`) to `stock_ign`.
+/// Apply the weighted ignition flex adder (`offset 95`, `0.375 deg/LSB`) to `stock_ign`.
 pub unsafe fn apply_flex_ign(
     state: *mut MultiMapState,
     stock_ign: u8,
@@ -109,7 +108,7 @@ pub unsafe fn apply_flex_ign(
     sat_u8((stock_ign as i32) + delta)
 }
 
-/// Apply the weighted flex-fuel lambda adder (`offset 32768`) to `stock_lambda`.
+/// Apply the weighted lambda flex adder (`offset 32768`) to `stock_lambda`.
 pub unsafe fn apply_flex_lambda(
     state: *mut MultiMapState,
     stock_lambda: u16,
@@ -129,7 +128,7 @@ pub unsafe fn apply_flex_lambda(
     sat_u16((stock_lambda as i32) + delta)
 }
 
-/// Apply the weighted flex-fuel MPI split factor adder (`offset 128`, 2x step) to `stock_mpi`.
+/// Apply the weighted MPI split factor flex adder (`offset 128`, 2x step) to `stock_mpi`.
 pub unsafe fn apply_flex_mpi(
     state: *mut MultiMapState,
     stock_mpi: u8,
@@ -151,7 +150,7 @@ pub unsafe fn apply_flex_mpi(
     sat_u8((stock_mpi as i32) + (delta * 2))
 }
 
-/// Apply the Q7 flex-fuel multiplier to `ip_iga_bas_temp_pos_fac` (`stock_fac`).
+/// Multiply `ip_iga_bas_temp_pos_fac` (`stock_fac`) by its Q7 flex weight.
 pub unsafe fn apply_flex_ign_temp_fac(
     state: *mut MultiMapState,
     stock_fac: u8,
@@ -169,11 +168,9 @@ pub unsafe fn apply_flex_ign_temp_fac(
     out
 }
 
-// ============================================================================
-// Target-Generic Hook Runners
-// ============================================================================
+// Lookup hook runners
 
-/// Target-generic `put_sp` 2D lookup hook (`X = N`, `Y = gear`) + flex-fuel adder.
+/// `put_sp` 2D lookup hook (`X = N`, `Y = gear`) with flex adder and RAL override.
 #[inline(always)]
 pub unsafe fn run_put_sp_lookup<T: EngineSignals + MultiMapSignals + Map2dLookupAsw>(
     state: *mut MultiMapState,
@@ -188,7 +185,7 @@ pub unsafe fn run_put_sp_lookup<T: EngineSignals + MultiMapSignals + Map2dLookup
     unsafe { evaluate_map_put_sp(state, cal, stock_put_sp, rpm_n, gear) as u32 }
 }
 
-/// Target-generic ignition 2D `u8` lookup hook (`0x8089B486`, `0x8089B4E8`) + flex-fuel adder.
+/// Ignition 2D `u8` lookup hook (`0x8089B486`, `0x8089B4E8`) with flex adder.
 #[inline(always)]
 pub unsafe fn run_ign_lookup<T: EngineSignals + FlexFuelSignals + AxisLookupAsw + FlexFuelAsw>(
     state: *mut MultiMapState,
@@ -229,7 +226,7 @@ pub unsafe fn run_ign_lookup<T: EngineSignals + FlexFuelSignals + AxisLookupAsw 
     unsafe { apply_flex_ign(state, stock_ign, raw_adder, flex_en) as u32 }
 }
 
-/// Target-generic lambda 2D `u16` lookup hook (`0x800AE1BC`, `0x800AE1D2`) + flex-fuel adder.
+/// Lambda 2D `u16` lookup hook (`0x800AE1BC`, `0x800AE1D2`) with flex adder and RAL ceiling.
 #[inline(always)]
 pub unsafe fn run_lambda_lookup<T: Map2dLookupAsw>(
     state: *mut MultiMapState,
@@ -255,7 +252,7 @@ pub unsafe fn run_lambda_lookup<T: Map2dLookupAsw>(
     unsafe { apply_ral_lambda(state, cal, normal_lambda) as u32 }
 }
 
-/// Target-generic MPI split factor 2D `u8` lookup hook (`0x800960D0`, `0x80096114`) + flex-fuel adder.
+/// MPI split factor 2D `u8` lookup hook (`0x800960D0`, `0x80096114`) with flex adder.
 #[inline(always)]
 pub unsafe fn run_mpi_lookup<T: FlexFuelAsw>(
     state: *mut MultiMapState,
@@ -280,7 +277,7 @@ pub unsafe fn run_mpi_lookup<T: FlexFuelAsw>(
     unsafe { apply_flex_mpi(state, stock_mpi, raw_adder, flex_en) as u32 }
 }
 
-/// Target-generic `ip_iga_bas_temp_pos_fac` lookup hook (`0x801C396A`) + flex-fuel weight multiplier.
+/// `ip_iga_bas_temp_pos_fac` lookup hook (`0x801C396A`) with flex weight multiplier.
 #[inline(always)]
 pub unsafe fn run_ign_temp_fac_lookup<T: FlexFuelAsw>(
     state: *mut MultiMapState,

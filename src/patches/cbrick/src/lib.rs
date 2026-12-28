@@ -1,41 +1,35 @@
-//! Clean-room CBOOT anti-brick crash-recovery (`cbrick`) patch for Continental Simos 18 / 18.10.
+//! CBOOT anti-brick crash-recovery (`cbrick`) patch for Simos 18 / 18.10.
 //!
-//! Hooks CBOOT's application/calibration block-validity check and inspects the persistent
-//! reset-reason byte at offset `+5` of the boot-shared reset-info struct in uncached LMU RAM:
+//! Hooks CBOOT's app/cal block-validity check and reads the persistent reset-reason byte at
+//! offset `+5` of the boot-shared reset-info struct in uncached LMU RAM:
 //!
 //! | Target | Hook Site | Stock Callee | Reset Reason | Threshold | Pinned CBOOT Cave |
 //! | :--- | :--- | :--- | :--- | :--- | :--- |
 //! | `s50` (`SC800S50`) | `0x8001E58C` | `0x8001E9C4` | `0xB000003D` | `>= 0xA4` | `0x80036E00` |
 //! | `a05` (`SCGA050`)  | `0x80801A3C` | `0x80801E4C` | `0xB0003D3D` | `>= 0xA4` | `0x80818D00` |
 //!
-//! If the previous reset was abnormal/fatal (`reset_reason >= 0xA4` / `164`, covering CPU
-//! traps `0xA4`, HW/SCU/watchdog traps `0xA5`, and fatal SW resets `0xA6`/`0xA7`/`0xF0`),
-//! this hook forces the validity check to return `0`, keeping the ECU in CBOOT bootloader /
-//! programming mode so it can be recovered over OBD/UDS without bench/boot-pin opening.
-//! Normal power-on and controlled SW resets (`< 0xA4`, e.g. `0x02`, `0x12`, `0xA2`) pass
-//! through the stock validity result untouched.
+//! If the last reset was abnormal (`reset_reason >= 0xA4`, covering CPU traps `0xA4`,
+//! HW/SCU/watchdog traps `0xA5`, and fatal SW resets `0xA6`/`0xA7`/`0xF0`), this forces
+//! the check to return `0` so the ECU stays in CBOOT bootloader mode for OBD/UDS recovery
+//! instead of boot-looping into ASW. Normal power-on and controlled SW resets (`< 0xA4`,
+//! e.g. `0x02`, `0x12`, `0xA2`) pass the stock result straight through.
 //!
-//! **CBOOT Pinning Requirement**: The `code_cave` in `patch.<target>.json` MUST be pinned inside
-//! blank CBOOT flash (`0x8001C000..0x80040000` on `s50`, `0x80800000..0x80820000` on `a05`),
-//! never auto-placed into ASW flash, so CBOOT remains 100% self-contained even if ASW is
-//! erased or corrupted.
+//! Keep `code_cave` in `patch.<target>.json` pinned inside blank CBOOT flash
+//! (`0x8001C000..0x80040000` on `s50`, `0x80800000..0x80820000` on `a05`) rather than
+//! letting it land in ASW flash, so CBOOT stays self-contained even if ASW is erased.
 
 #![cfg_attr(target_os = "none", no_std)]
 
 use simos18::signals::CbootRecovery;
 use simos18::targets::ActiveTarget;
 
-/// Return `true` if `reset_reason` represents a fatal/abnormal reset that should hold
-/// the ECU in CBOOT recovery mode.
+/// True if `reset_reason` is a fatal/abnormal reset that should hold the ECU in CBOOT.
 #[inline(always)]
 pub const fn should_force_cboot_recovery(reset_reason: u8, fatal_min: u8) -> bool {
     reset_reason >= fatal_min
 }
 
-/// Target-generic CBOOT block-validation wrapper over any Simos 18 target `T`.
-///
-/// Always invokes stock block validation first (forwarding `boot_arg`), then overrides
-/// the return value to `0` when the persistent reset-reason byte indicates a fatal reset.
+/// Runs stock block validation with `boot_arg`, then forces `0` on a fatal reset reason.
 #[inline(always)]
 pub unsafe fn run_cbrick_validate_blocks<T: CbootRecovery>(boot_arg: u32) -> u32 {
     let valid = unsafe { T::call_stock_cboot_validate_blocks(boot_arg) };
@@ -47,7 +41,7 @@ pub unsafe fn run_cbrick_validate_blocks<T: CbootRecovery>(boot_arg: u32) -> u32
     }
 }
 
-/// TriCore `extern "C"` hook entry point replacing CBOOT's stock block-validation call.
+/// Hook entry point replacing CBOOT's stock block-validation call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn scoom_cbrick_validate_blocks(boot_arg: u32) -> u32 {
     unsafe { run_cbrick_validate_blocks::<ActiveTarget>(boot_arg) }

@@ -1,12 +1,12 @@
-//! Multi-Map (`multimap`) switching and Flex-Fuel tuning patch for Continental Simos 18 / 18.10.
+//! Multi-map switching, flex-fuel, and rolling antilag patch for Simos 18 / 18.10.
 //!
 //! ## Modules
-//! - [`cal`] — `CAL_CAVE` calibration tables (`MultiMapCal`, `FlexFuelCal`, `RalCal`) & `PATCH_RAM` state.
-//! - [`nvm`] — Stock 104-byte NVM block persistence (`+40` spare halfword, tagged `0xA500`).
-//! - [`switch`] — 10 ms cruise-stalk map-switching state machine and tachometer display override.
-//! - [`antilag`] — Quiet non-SCC rolling antilag (dual-loop `tqi_sp_slow` throttle + crank-sync `iga_av` retard + `put_sp` spool).
-//! - [`flex`] — Ethanol-content (`fac_afu_ratio`) Q7 weight curves and core flex-fuel tuning channels:
-//!   - `put_sp` (`N x gear` per-map boost setpoint + flex adder + RAL boost override)
+//! - [`cal`]: `CAL_CAVE` calibration tables (`MultiMapCal`, `FlexFuelCal`, `RalCal`) and `PATCH_RAM` state.
+//! - [`nvm`]: Stock 104-byte NVM block persistence (`+40` spare halfword, tagged `0xA500`).
+//! - [`switch`]: 10 ms cruise-stalk map-switching state machine and tachometer display override.
+//! - [`antilag`]: Quiet non-SCC rolling antilag (`tqi_sp_slow` throttle loop, crank-sync `iga_av` retard, `put_sp` spool).
+//! - [`flex`]: Ethanol-content (`fac_afu_ratio`) Q7 weight curves and flex-fuel adder channels:
+//!   - `put_sp` (`N x gear` per-map boost ceiling + flex adder + RAL boost override)
 //!   - `ign` (`ip_iga_bas` / `ip_iga_bas_cmb_mod_cor` ignition timing flex adder)
 //!   - `lambda` (`ip_lamb_bas_hpdi` / `ip_lamb_bas_mpi` lambda setpoint flex adder + RAL ceiling)
 //!   - `mpi` (`ip_fac_opp_mpi_2_pls_1(_max)` MPI split factor flex adder)
@@ -59,18 +59,18 @@ pub use switch::{
 
 use simos18::targets::ActiveTarget;
 
-/// Exported `CAL_CAVE` calibration table block (`PFLASH1`).
+/// Calibration block placed in `.cal_cave` (`PFLASH1`).
 #[cfg_attr(target_os = "none", unsafe(link_section = ".cal_cave"))]
 #[unsafe(no_mangle)]
 pub static MULTIMAP_CAL: MultiMapCal = MultiMapCal::default_cal();
 
-/// Exported `PATCH_RAM` runtime state block (`DSPR`, `NOLOAD`).
+/// Runtime state placed in `.patch_ram` (`DSPR`, `NOLOAD`).
 #[cfg_attr(target_os = "none", unsafe(link_section = ".patch_ram"))]
 #[unsafe(no_mangle)]
 pub static MULTIMAP_STATE: StateCell = StateCell::new(MultiMapState::zeroed());
 
 // ============================================================================
-// TriCore TC1791 `extern "C"` Hook Entry Points (`KEEP(*(.text.scoom_*))`)
+// Hook entry points kept via `KEEP(*(.text.scoom_*))`
 // ============================================================================
 
 #[unsafe(no_mangle)]
