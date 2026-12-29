@@ -2,7 +2,7 @@
 
 - **Source:** [src/patches/hsl/src/lib.rs](../../src/patches/hsl/src/lib.rs)
 - **Manifests:** [patch.s50.json](../../src/patches/hsl/patch.s50.json) · [patch.a05.json](../../src/patches/hsl/patch.a05.json)
-- **Tracked Patches:** `patches/hsl.stp` (`0x01db6c3a`) · `patches/hsl_a05.stp` (`0x5e8b480c`)
+- **CI / Release Artifacts:** `hsl.stp` (`0x01db6c3a`) · `hsl_a05.stp` (`0x5e8b480c`)
 - **Automated Verifier:** **PASS** (`ir`, `elf`, `stp`, `manifest` on `s50` and `a05`)
 
 ## 1. Safety Scope & Preserved OEM Protections

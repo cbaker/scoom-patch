@@ -81,6 +81,7 @@ pub struct HookSpec {
     pub kind: String,
     pub target_symbol: Option<String>,
     pub target_address: Option<u32>,
+    pub orig_bytes: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Clone)]
@@ -145,6 +146,30 @@ pub fn parse_u32_auto(s: &str) -> Result<u32, String> {
             .parse::<u32>()
             .map_err(|e| format!("invalid integer '{s}': {e}"))
     }
+}
+
+pub fn parse_hex_bytes(s: &str) -> Result<Vec<u8>, String> {
+    let cleaned: String = s.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+    let hex = cleaned
+        .strip_prefix("0x")
+        .or_else(|| cleaned.strip_prefix("0X"))
+        .unwrap_or(&cleaned);
+    if hex.is_empty() {
+        return Err(format!("empty hex byte string '{s}'"));
+    }
+    if !hex.len().is_multiple_of(2) {
+        return Err(format!("odd-length hex byte string '{s}'"));
+    }
+    if !hex.is_ascii() {
+        return Err(format!("non-ASCII character in hex byte string '{s}'"));
+    }
+    let mut out = Vec::with_capacity(hex.len() / 2);
+    for i in (0..hex.len()).step_by(2) {
+        let byte = u8::from_str_radix(&hex[i..i + 2], 16)
+            .map_err(|e| format!("invalid hex byte '{}' in '{s}': {e}", &hex[i..i + 2]))?;
+        out.push(byte);
+    }
+    Ok(out)
 }
 
 pub fn parse_nm_symbols(path: &Path) -> Result<HashMap<String, u32>, String> {
@@ -689,12 +714,18 @@ pub fn parse_manifest_str(src: &str) -> Result<PatchManifest, String> {
                 Some(v) => Some(v.as_u32()?),
                 None => None,
             };
+            let orig_bytes = match m.get("orig_bytes") {
+                Some(JsonVal::Null) | None => None,
+                Some(JsonVal::Str(s)) => Some(parse_hex_bytes(s)?),
+                Some(_) => return Err("hook 'orig_bytes' must be a hex string".into()),
+            };
             hooks.push(HookSpec {
                 enabled,
                 address,
                 kind,
                 target_symbol,
                 target_address,
+                orig_bytes,
             });
         }
     }
@@ -823,5 +854,52 @@ mod tests {
         let m = parse_manifest_str(ok_multimap).unwrap();
         assert_eq!(m.patch_ram.address, 0xD000_F900);
         assert_eq!(m.patch_ram.max_size, 0x0300);
+    }
+
+    #[test]
+    fn parses_hook_orig_bytes_hex() {
+        assert_eq!(
+            parse_hex_bytes("6d f7 d3 84").unwrap(),
+            vec![0x6D, 0xF7, 0xD3, 0x84]
+        );
+        assert_eq!(
+            parse_hex_bytes("6DF7D384").unwrap(),
+            vec![0x6D, 0xF7, 0xD3, 0x84]
+        );
+        assert_eq!(
+            parse_hex_bytes("0x6d f7 d3 84").unwrap(),
+            vec![0x6D, 0xF7, 0xD3, 0x84]
+        );
+        assert!(parse_hex_bytes("").is_err());
+        assert!(parse_hex_bytes("6df").is_err());
+        assert!(parse_hex_bytes("6d zz d3 84").is_err());
+
+        let json = r#"{
+            "name": "hook_orig_test",
+            "sw_id": "SC800S50",
+            "hooks": [
+                {
+                    "address": "0x80194B80",
+                    "kind": "call",
+                    "target_symbol": "scoom_swg_axis1",
+                    "orig_bytes": "6d f7 d3 84"
+                },
+                {
+                    "address": "0x80194B94",
+                    "kind": "call",
+                    "target_symbol": "scoom_swg_axis2",
+                    "orig_bytes": "6DF7C984"
+                }
+            ]
+        }"#;
+        let m = parse_manifest_str(json).unwrap();
+        assert_eq!(
+            m.hooks[0].orig_bytes.as_deref(),
+            Some(&[0x6D, 0xF7, 0xD3, 0x84][..])
+        );
+        assert_eq!(
+            m.hooks[1].orig_bytes.as_deref(),
+            Some(&[0x6D, 0xF7, 0xC9, 0x84][..])
+        );
     }
 }

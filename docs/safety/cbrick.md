@@ -2,7 +2,7 @@
 
 - **Source:** [src/patches/cbrick/src/lib.rs](../../src/patches/cbrick/src/lib.rs)
 - **Manifests:** [patch.s50.json](../../src/patches/cbrick/patch.s50.json) · [patch.a05.json](../../src/patches/cbrick/patch.a05.json)
-- **Tracked Patches:** `patches/cbrick.stp` (`0x2085c51b`) · `patches/cbrick_a05.stp` (`0x22a18a6b`)
+- **CI / Release Artifacts:** `cbrick.stp` (`0x2085c51b`) · `cbrick_a05.stp` (`0x22a18a6b`)
 - **Automated Verifier:** **PASS** (`ir`, `elf`, `stp`, `manifest` on `s50` and `a05`)
 
 ## 1. Safety Scope & Preserved OEM Protections
@@ -60,4 +60,4 @@ On `a05`, GCC emits `movh.a %a2` + `lea %a2` + `calli %a2` to call `0x80801E4C`,
 | :--- | :--- | :--- |
 | ASW flash erased or corrupt | Standard recovery path unreachable | CBOOT cave is pinned inside CBOOT (`CODE=pinned`), so `cbrick` remains intact and runnable. |
 | Transient abnormal reset (`>= 0xA4`) | ECU holds in CBOOT instead of auto-starting | Intended fail-safe behavior; clear via OBD/UDS or power cycle once fault is resolved. |
-| Unverified LMU reset-reason semantics on a different SW variant | False hold-in-boot or missed recovery | Tracked `.stp` files are restricted to `SC800S50` / `SCGA050`; requires bench reset-injection testing (see [Physical Test Inventory](../../README.md#physical-test-inventory)). |
+| Unverified LMU reset-reason semantics on a different SW variant | False hold-in-boot or missed recovery | Release `.stp` files are restricted to `SC800S50` / `SCGA050`; requires bench reset-injection testing (see [Physical Test Inventory](../../README.md#physical-test-inventory)). |

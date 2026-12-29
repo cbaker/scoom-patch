@@ -7,7 +7,8 @@
       "enabled": true,
       "address": "0x800BC6E8",
       "kind": "j",
-      "target_symbol": "scoom_immo_off_const"
+      "target_symbol": "scoom_immo_off_const",
+      "orig_bytes": "39 f2 7a a1"
     }
   ]
 }

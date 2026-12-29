@@ -58,45 +58,12 @@ jobs:
             python3 ./tools/verify_proofs.py --mode=ir --patch="${NAME}" --target=a05
           done
 
-      - name: Validate shell & Python tooling and tracked .stp patches
+      - name: Validate shell & Python tooling and patch manifests
         shell: bash
         run: |
-          bash -n tools/build_patch.sh ghidra/bootstrap.sh
+          bash -n tools/build_patch.sh tools/build_all_patches.sh ghidra/bootstrap.sh
           python3 -m py_compile tools/make_synthetic_stock.py tools/verify_proofs.py
-
-          cargo build --release -p stp
-          python3 ./tools/verify_proofs.py --mode=stp
-
-          shopt -s nullglob
-          for P in patches/*.stp; do
-            OUT="$(cargo run --release -p stp -- inspect "${P}")"
-            echo "${OUT}"
-            grep -q "CRC32: .* (OK)" <<<"${OUT}"
-          done
-
-          if [[ -f firmware/stock/5G0906259L__0002.bin ]]; then
-            for P in patches/swg.stp patches/multimap.stp patches/cbrick.stp patches/cop_off.stp patches/free_sap.stp patches/hsl.stp patches/immo_off.stp; do
-              OUT="$(cargo run --release -p stp -- inspect "${P}" --stock firmware/stock/5G0906259L__0002.bin)"
-              echo "${OUT}"
-              grep -q "Stock Check: OK" <<<"${OUT}"
-            done
-            cargo run --release -p stp -- inject patches/swg.stp patches/multimap.stp patches/cbrick.stp patches/cop_off.stp patches/free_sap.stp patches/hsl.stp --stock firmware/stock/5G0906259L__0002.bin -o /tmp/stacked_patched.bin
-            cargo run --release -p stp -- check patches/swg.stp patches/multimap.stp patches/cbrick.stp patches/cop_off.stp patches/free_sap.stp patches/hsl.stp --bin /tmp/stacked_patched.bin
-            cargo run --release -p stp -- remove patches/swg.stp patches/multimap.stp patches/cbrick.stp patches/cop_off.stp patches/free_sap.stp patches/hsl.stp --bin /tmp/stacked_patched.bin -o /tmp/stacked_cleaned.bin
-            cmp -s firmware/stock/5G0906259L__0002.bin /tmp/stacked_cleaned.bin
-          fi
-
-          if [[ -f firmware/stock/8V0906259Q__0002.bin ]]; then
-            for P in patches/swg_a05.stp patches/multimap_a05.stp patches/cbrick_a05.stp patches/cop_off_a05.stp patches/free_sap_a05.stp patches/hsl_a05.stp patches/immo_off_a05.stp; do
-              OUT="$(cargo run --release -p stp -- inspect "${P}" --stock firmware/stock/8V0906259Q__0002.bin)"
-              echo "${OUT}"
-              grep -q "Stock Check: OK" <<<"${OUT}"
-            done
-            cargo run --release -p stp -- inject patches/swg_a05.stp patches/multimap_a05.stp patches/cbrick_a05.stp patches/cop_off_a05.stp patches/free_sap_a05.stp patches/hsl_a05.stp --stock firmware/stock/8V0906259Q__0002.bin -o /tmp/stacked_a05_patched.bin
-            cargo run --release -p stp -- check patches/swg_a05.stp patches/multimap_a05.stp patches/cbrick_a05.stp patches/cop_off_a05.stp patches/free_sap_a05.stp patches/hsl_a05.stp --bin /tmp/stacked_a05_patched.bin
-            cargo run --release -p stp -- remove patches/swg_a05.stp patches/multimap_a05.stp patches/cbrick_a05.stp patches/cop_off_a05.stp patches/free_sap_a05.stp patches/hsl_a05.stp --bin /tmp/stacked_a05_patched.bin -o /tmp/stacked_a05_cleaned.bin
-            cmp -s firmware/stock/8V0906259Q__0002.bin /tmp/stacked_a05_cleaned.bin
-          fi
+          python3 ./tools/verify_proofs.py --mode=manifest
 
   tricore-pipeline:
     name: TriCore Patch Pipeline (llvm-cbe + tricore-elf-gcc)
@@ -134,45 +101,4 @@ jobs:
 
       - name: Build, pack & verify all patches end-to-end against synthetic stock (S50 & A05)
         shell: bash
-        run: |
-          cargo build --release -p stp
-          mkdir -p /tmp/ci-stock /tmp/ci-stp
-          python3 ./tools/make_synthetic_stock.py --target s50 --out /tmp/ci-stock/synthetic_s50.bin
-          python3 ./tools/make_synthetic_stock.py --target a05 --out /tmp/ci-stock/synthetic_a05.bin
-
-          for TARGET in s50 a05; do
-            STOCK="/tmp/ci-stock/synthetic_${TARGET}.bin"
-            OUT_DIR="/tmp/ci-stp/${TARGET}"
-            mkdir -p "${OUT_DIR}"
-
-            for NAME in swg multimap cbrick cop_off free_sap hsl immo_off; do
-              ./tools/build_patch.sh "${NAME}" --stage=elf --target="${TARGET}" --stock="${STOCK}" --docker
-              python3 ./tools/verify_proofs.py --mode=elf --patch="${NAME}" --target="${TARGET}"
-              cargo run --release -p stp -- pack "src/patches/${NAME}/patch.${TARGET}.json" \
-                --stock "${STOCK}" \
-                --elf "build/${NAME}/${NAME}.elf" \
-                --symbols "build/${NAME}/${NAME}.sym" \
-                --out-stp "${OUT_DIR}/${NAME}.stp"
-              OUT="$(cargo run --release -p stp -- inspect "${OUT_DIR}/${NAME}.stp" --stock "${STOCK}")"
-              echo "${OUT}"
-              grep -q "Stock Check: OK" <<<"${OUT}"
-            done
-
-            STACKED=(
-              "${OUT_DIR}/swg.stp"
-              "${OUT_DIR}/multimap.stp"
-              "${OUT_DIR}/cbrick.stp"
-              "${OUT_DIR}/cop_off.stp"
-              "${OUT_DIR}/free_sap.stp"
-              "${OUT_DIR}/hsl.stp"
-            )
-            cargo run --release -p stp -- inject "${STACKED[@]}" --stock "${STOCK}" -o "${OUT_DIR}/stacked_patched.bin"
-            cargo run --release -p stp -- check "${STACKED[@]}" --bin "${OUT_DIR}/stacked_patched.bin"
-            cargo run --release -p stp -- remove "${STACKED[@]}" --bin "${OUT_DIR}/stacked_patched.bin" -o "${OUT_DIR}/stacked_cleaned.bin"
-            cmp -s "${STOCK}" "${OUT_DIR}/stacked_cleaned.bin"
-
-            cargo run --release -p stp -- inject "${OUT_DIR}/immo_off.stp" --stock "${STOCK}" -o "${OUT_DIR}/immo_patched.bin"
-            cargo run --release -p stp -- check "${OUT_DIR}/immo_off.stp" --bin "${OUT_DIR}/immo_patched.bin"
-            cargo run --release -p stp -- remove "${OUT_DIR}/immo_off.stp" --bin "${OUT_DIR}/immo_patched.bin" -o "${OUT_DIR}/immo_cleaned.bin"
-            cmp -s "${STOCK}" "${OUT_DIR}/immo_cleaned.bin"
-          done
+        run: ./tools/build_all_patches.sh --out-dir=/tmp/ci-stp --docker

@@ -11,121 +11,141 @@
       "enabled": true,
       "address": "0x8005F980",
       "kind": "ptr32",
-      "target_symbol": "scoom_mm_nvm_load"
+      "target_symbol": "scoom_mm_nvm_load",
+      "orig_bytes": "ec 3f 0e 80"
     },
     {
       "enabled": true,
       "address": "0x8005F984",
       "kind": "ptr32",
-      "target_symbol": "scoom_mm_nvm_store"
+      "target_symbol": "scoom_mm_nvm_store",
+      "orig_bytes": "90 40 0e 80"
     },
     {
       "enabled": true,
       "address": "0x8005F98C",
       "kind": "ptr32",
-      "target_symbol": "scoom_mm_nvm_reset"
+      "target_symbol": "scoom_mm_nvm_reset",
+      "orig_bytes": "8c 3f 0e 80"
     },
     {
       "enabled": true,
       "address": "0x800960D0",
       "kind": "call",
-      "target_symbol": "scoom_mm_mpi_lookup"
+      "target_symbol": "scoom_mm_mpi_lookup",
+      "orig_bytes": "6d ff 28 7b"
     },
     {
       "enabled": true,
       "address": "0x80096114",
       "kind": "call",
-      "target_symbol": "scoom_mm_mpi_lookup"
+      "target_symbol": "scoom_mm_mpi_lookup",
+      "orig_bytes": "6d ff 06 7b"
     },
     {
       "enabled": true,
       "address": "0x800AE1BC",
       "kind": "call",
-      "target_symbol": "scoom_mm_lambda_lookup"
+      "target_symbol": "scoom_mm_lambda_lookup",
+      "orig_bytes": "6d fe b2 bc"
     },
     {
       "enabled": true,
       "address": "0x800AE1D2",
       "kind": "call",
-      "target_symbol": "scoom_mm_lambda_lookup"
+      "target_symbol": "scoom_mm_lambda_lookup",
+      "orig_bytes": "6d fe a7 bc"
     },
     {
       "enabled": true,
       "address": "0x800BC6F4",
       "kind": "call",
-      "target_symbol": "scoom_mm_ral_iga"
+      "target_symbol": "scoom_mm_ral_iga",
+      "orig_bytes": "6d 3e 98 f7"
     },
     {
       "enabled": true,
       "address": "0x80190178",
       "kind": "call",
-      "target_symbol": "scoom_mm_put_sp_lookup"
+      "target_symbol": "scoom_mm_put_sp_lookup",
+      "orig_bytes": "6d f7 d4 ac"
     },
     {
       "enabled": true,
       "address": "0x801AF48E",
       "kind": "call",
-      "target_symbol": "scoom_mm_ral_mil"
+      "target_symbol": "scoom_mm_ral_mil",
+      "orig_bytes": "6d f7 69 12"
     },
     {
       "enabled": true,
       "address": "0x801C396A",
       "kind": "call",
-      "target_symbol": "scoom_mm_ign_temp_fac_lookup"
+      "target_symbol": "scoom_mm_ign_temp_fac_lookup",
+      "orig_bytes": "6d f6 6f 0a"
     },
     {
       "enabled": true,
       "address": "0x801C3BE6",
       "kind": "call",
-      "target_symbol": "scoom_mm_ral_iga"
+      "target_symbol": "scoom_mm_ral_iga",
+      "orig_bytes": "6d 36 1f bd"
     },
     {
       "enabled": true,
       "address": "0x801C61EC",
       "kind": "call",
-      "target_symbol": "scoom_mm_ral_thr_post"
+      "target_symbol": "scoom_mm_ral_thr_post",
+      "orig_bytes": "6d ff 90 f4"
     },
     {
       "enabled": true,
       "address": "0x801DE5CA",
       "kind": "call",
-      "target_symbol": "scoom_mm_cruise_task"
+      "target_symbol": "scoom_mm_cruise_task",
+      "orig_bytes": "6d fd 29 15"
     },
     {
       "enabled": true,
       "address": "0x801E9B3C",
       "kind": "call",
-      "target_symbol": "scoom_mm_ral_tqsp"
+      "target_symbol": "scoom_mm_ral_tqsp",
+      "orig_bytes": "6d 00 e8 0e"
     },
     {
       "enabled": true,
       "address": "0x801FB5C2",
       "kind": "call",
-      "target_symbol": "scoom_mm_ral_mil"
+      "target_symbol": "scoom_mm_ral_mil",
+      "orig_bytes": "6d f4 cf b1"
     },
     {
       "enabled": true,
       "address": "0x8089B486",
       "kind": "call",
-      "target_symbol": "scoom_mm_ign_lookup"
+      "target_symbol": "scoom_mm_ign_lookup",
+      "orig_bytes": "6d bf 4d 51"
     },
     {
       "enabled": true,
       "address": "0x8089B4E8",
       "kind": "call",
-      "target_symbol": "scoom_mm_ign_lookup"
+      "target_symbol": "scoom_mm_ign_lookup",
+      "orig_bytes": "6d bf 1c 51"
     },
     {
       "enabled": true,
       "address": "0x808AA672",
       "kind": "call",
-      "target_symbol": "scoom_mm_ral_mis_inh"
+      "target_symbol": "scoom_mm_ral_mis_inh",
+      "orig_bytes": "6d 00 d3 0f"
     },
     {
       "enabled": true,
       "address": "0x808B0EF4",
       "kind": "call",
-      "target_symbol": "scoom_mm_tach_display"
+      "target_symbol": "scoom_mm_tach_display",
+      "orig_bytes": "6d c4 b2 dc"
     }
   ],
   "cal_defs": [

@@ -78,6 +78,9 @@ run_tricore_tool() {
             exit 1
         fi
         docker run --rm --platform linux/amd64 \
+            --network=none \
+            --cap-drop=ALL \
+            --security-opt=no-new-privileges \
             -u "$(id -u):$(id -g)" \
             -v "${REPO_ROOT}:/work" \
             -w /work \
@@ -251,6 +254,10 @@ fi
 
 echo "=== [4/4] Pack Relocatable Scoom Patch (.stp v2) & Inject Patched .bin ==="
 if [[ -f "${MANIFEST}" ]]; then
+    STP_BASENAME="${PATCH_NAME}"
+    if [[ -n "${ECU_TARGET}" && "${ECU_TARGET}" != "s50" ]]; then
+        STP_BASENAME="${PATCH_NAME}_${ECU_TARGET}"
+    fi
     (
         cd "${REPO_ROOT}"
         cargo run --release -p stp -- pack \
@@ -258,7 +265,7 @@ if [[ -f "${MANIFEST}" ]]; then
             ${STOCK_ARGS[@]+"${STOCK_ARGS[@]}"} \
             --elf "${OUT_DIR}/${PATCH_NAME}.elf" \
             --symbols "${OUT_DIR}/${PATCH_NAME}.sym" \
-            --out-stp "${REPO_ROOT}/patches/${PATCH_NAME}.stp" \
+            --out-stp "${REPO_ROOT}/patches/${STP_BASENAME}.stp" \
             --out-bin "${OUT_DIR}/${PATCH_NAME}.bin"
     )
 else

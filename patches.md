@@ -60,6 +60,8 @@ Bypasses the software immobilizer check for bench testing, engine swaps, and ded
 
 ## Stack & Go
 
+Prebuilt `.stp` patches (plus `SHA256SUMS.txt`) are published on **GitHub Releases**. You can also build all 14 patches locally into `patches/` with `make patches` (no OEM firmware required).
+
 ```bash
 # Stack multiple patches into one binary (+ auto-export TunerPro XDF)
 cargo run --release -p stp -- inject \
