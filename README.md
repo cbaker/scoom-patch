@@ -39,7 +39,7 @@ Tracks hardware verification status for every patch across both supported ECU ar
 - `tools/build_patch.sh` — End-to-end Rust -> LLVM bitcode -> C -> TriCore ELF -> `.stp` + patched `.bin` build script.
 - `tools/verify_proofs.py` — Automated static safety verifier for LLVM IR, TriCore ELF/disassembly, manifests, and `.stp` v2 patches.
 - `docs/safety/` — Safety proof methodology ([docs/safety/README.md](docs/safety/README.md)) and per-patch proof dossiers.
-- `patches/` — Output directory for locally built `.stp` patch files (kept empty via `.gitkeep`; prebuilt `.stp` patches and `SHA256SUMS.txt` are published on GitHub Releases and CI workflow artifacts).
+- `patches/` — Output directory for locally built `.stp` patch files (kept empty via `.gitkeep`; prebuilt `.stp` patches and `SHA256SUMS.txt` are published on GitHub Releases).
 
 ## Rust-to-C-to-TriCore Build Pipeline
 

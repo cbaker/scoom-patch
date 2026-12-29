@@ -102,13 +102,3 @@ jobs:
       - name: Build, pack & verify all patches end-to-end against synthetic stock (S50 & A05)
         shell: bash
         run: ./tools/build_all_patches.sh --out-dir=/tmp/ci-stp --docker
-
-      - name: Upload built .stp patch artifacts
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: scoom-patches-stp
-          path: |
-            /tmp/ci-stp/*.stp
-            /tmp/ci-stp/SHA256SUMS.txt
-          if-no-files-found: error
-          retention-days: 30
