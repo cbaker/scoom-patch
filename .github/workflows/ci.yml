@@ -51,7 +51,7 @@ jobs:
         run: |
           cargo check -p simos18 --target riscv32i-unknown-none-elf --release
           cargo check -p simos18 --target riscv32i-unknown-none-elf --release --no-default-features --features target-a05
-          for NAME in swg multimap cbrick cop_off free_sap hsl immo_off; do
+          for NAME in swg sewg multimap cbrick cop_off free_sap hsl immo_off; do
             ./tools/build_patch.sh "${NAME}" --stage=bc --target=s50
             python3 ./tools/verify_proofs.py --mode=ir --patch="${NAME}" --target=s50
             ./tools/build_patch.sh "${NAME}" --stage=bc --target=a05

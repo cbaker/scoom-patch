@@ -8,6 +8,7 @@ members = [
     "src/patches/hsl",
     "src/patches/multimap",
     "src/patches/immo_off",
+    "src/patches/sewg",
     "src/patches/swg",
     "src/stp",
 ]

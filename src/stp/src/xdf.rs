@@ -86,14 +86,15 @@ struct ResolvedCalItem {
     y_axis: Option<ResolvedAxis>,
 }
 
-fn resolve_axis(cal_base: u32, ax: &CalAxisSpec) -> Result<ResolvedAxis, String> {
+fn resolve_axis(cal_base: Option<u32>, ax: &CalAxisSpec) -> Result<ResolvedAxis, String> {
     // Values >= 0x8000_0000 encode an absolute TC1791 flash address (e.g. stock OEM `AXIS_PTS`);
     // smaller values are relative byte offsets inside `CAL_CAVE`.
     let addr = if ax.cal_offset >= 0x8000_0000 {
         ax.cal_offset
     } else {
-        cal_base
-            .checked_add(ax.cal_offset)
+        let base = cal_base
+            .ok_or_else(|| "relative calibration axis requires a non-empty CAL_CAVE".to_string())?;
+        base.checked_add(ax.cal_offset)
             .ok_or_else(|| "calibration axis address overflow".to_string())?
     };
     let file_offset = simos18_addr_to_file_offset(addr)?;
@@ -114,15 +115,22 @@ fn collect_resolved_cal_items(
     let mut items = Vec::new();
 
     for p in placements {
-        let Some((cal_base, cal_len, _)) = p.cal_cave else {
-            continue;
-        };
+        let cal_base = p.cal_cave.map(|(base, _, _)| base);
 
         if !p.cal_defs.is_empty() {
             for def in &p.cal_defs {
-                let addr = cal_base
-                    .checked_add(def.cal_offset)
-                    .ok_or_else(|| format!("cal_def '{}' address overflow", def.name))?;
+                let addr = if def.cal_offset >= 0x8000_0000 {
+                    def.cal_offset
+                } else {
+                    let base = cal_base.ok_or_else(|| {
+                        format!(
+                            "cal_def '{}' uses relative CAL_CAVE offset 0x{:X} but patch '{}' has no CAL_CAVE",
+                            def.name, def.cal_offset, p.patch_name
+                        )
+                    })?;
+                    base.checked_add(def.cal_offset)
+                        .ok_or_else(|| format!("cal_def '{}' address overflow", def.name))?
+                };
                 let file_offset = simos18_addr_to_file_offset(addr)?;
                 let category = if def.category.is_empty() {
                     p.patch_name.clone()
@@ -163,6 +171,10 @@ fn collect_resolved_cal_items(
             }
             continue;
         }
+
+        let Some((cal_base, cal_len, _)) = p.cal_cave else {
+            continue;
+        };
 
         // Fallback for patches without embedded STPC `cal_defs`: emit raw byte-block tables
         // for each exported CAL_CAVE symbol (or the whole CAL_CAVE hunk if no symbols exist).
@@ -775,5 +787,80 @@ mod tests {
         assert!(xdf.contains("<title>LEGACY_TABLE (raw)</title>"));
         assert!(xdf.contains("mmedaddress=\"0x27CE00\""));
         assert!(xdf.contains("mmedrowcount=\"2\" mmedcolcount=\"16\""));
+    }
+
+    #[test]
+    fn xdf_and_xml_export_absolute_oem_cal_defs_without_cal_cave() {
+        let oem_patch = ExportPatchPlacement {
+            patch_name: "swg_s50".into(),
+            sw_id: "SC800S50".into(),
+            code_cave: Some((0x8013_1100, 32, false)),
+            cal_cave: None,
+            symbols: vec![],
+            cal_defs: vec![
+                CalDef {
+                    kind: CalDefKind::Table1D,
+                    name: "SWG X-Axis: Engine Speed (n)".into(),
+                    description: "RPM axis".into(),
+                    category: "Simple Wastegate (SWG)".into(),
+                    cal_offset: 0xA081_96FC,
+                    data_type: CalDataType::U16,
+                    rows: 1,
+                    cols: 16,
+                    col_major: false,
+                    units: "RPM".into(),
+                    equation: "X".into(),
+                    decimals: 0,
+                    min: Some(0.0),
+                    max: Some(8000.0),
+                    x_axis: None,
+                    y_axis: None,
+                },
+                CalDef {
+                    kind: CalDefKind::Table2D,
+                    name: "SWG Precontrol VVL 0 (ip_fac_bpa_sp[0])".into(),
+                    description: "Column-major OEM map".into(),
+                    category: "Simple Wastegate (SWG)".into(),
+                    cal_offset: 0xA081_99F6,
+                    data_type: CalDataType::U16,
+                    rows: 10,
+                    cols: 16,
+                    col_major: true,
+                    units: "-".into(),
+                    equation: "(X-32768)/16384".into(),
+                    decimals: 4,
+                    min: Some(-2.0),
+                    max: Some(2.0),
+                    x_axis: Some(CalAxisSpec {
+                        cal_offset: 0xA081_96FC,
+                        data_type: CalDataType::U16,
+                        count: 16,
+                        units: "RPM".into(),
+                        equation: "X".into(),
+                        decimals: 0,
+                    }),
+                    y_axis: Some(CalAxisSpec {
+                        cal_offset: 0xA081_974A,
+                        data_type: CalDataType::U16,
+                        count: 10,
+                        units: "hPa".into(),
+                        equation: "X/12.060177".into(),
+                        decimals: 1,
+                    }),
+                },
+            ],
+        };
+
+        assert!(oem_patch.has_calibration_data());
+        let xdf = generate_tunerpro_xdf(std::slice::from_ref(&oem_patch), 0x40_0000).unwrap();
+        assert!(xdf.contains("mmedtypeflags=\"0x06\" mmedaddress=\"0x2199F6\""));
+        assert!(xdf.contains("mmedaddress=\"0x2196FC\""));
+        assert!(xdf.contains("mmedaddress=\"0x21974A\""));
+        assert!(xdf.contains("mmedrowcount=\"10\" mmedcolcount=\"16\""));
+
+        let xml = generate_patch_xml(&[oem_patch], 0x40_0000).unwrap();
+        assert!(xml.contains("address=\"0xA08199F6\" file_offset=\"0x2199F6\""));
+        assert!(xml.contains("<x_axis address=\"0xA08196FC\" file_offset=\"0x2196FC\""));
+        assert!(xml.contains("<y_axis address=\"0xA081974A\" file_offset=\"0x21974A\""));
     }
 }

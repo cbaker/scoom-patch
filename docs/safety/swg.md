@@ -2,7 +2,7 @@
 
 - **Source:** [src/patches/swg/src/lib.rs](../../src/patches/swg/src/lib.rs)
 - **Manifests:** [patch.s50.json](../../src/patches/swg/patch.s50.json) · [patch.a05.json](../../src/patches/swg/patch.a05.json)
-- **CI / Release Artifacts:** `swg.stp` (`0x1de941f5`) · `swg_a05.stp` (`0x916334ac`)
+- **CI / Release Artifacts:** `swg.stp` (`0xb0ec010f`) · `swg_a05.stp` (`0x9f4e458d`)
 - **Automated Verifier:** **PASS** (`ir`, `elf`, `stp`, `manifest` on `s50` and `a05`)
 
 ## 1. Safety Scope & Preserved OEM Protections

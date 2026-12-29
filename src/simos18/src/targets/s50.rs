@@ -6,8 +6,8 @@
 
 use crate::signals::{
     AxisLookupAsw, CbootRecovery, EngineSignals, FlexFuelAsw, FlexFuelSignals, Map2dLookupAsw,
-    MultiMapAsw, MultiMapSignals, OhpTorqueLimit, RoRamVar, RollingAntilagAsw,
-    RollingAntilagSignals, RwRamVar, UdsBootControl,
+    MultiMapAsw, MultiMapSignals, OhpTorqueLimit, PneumaticWastegateBsw, RoRamVar,
+    RollingAntilagAsw, RollingAntilagSignals, RwRamVar, UdsBootControl,
 };
 
 /// Zero-sized target marker type for Simos 18.1 `SC800S50` (`5G0906259L__0002`).
@@ -119,6 +119,10 @@ pub mod fns {
     pub const STOCK_IGSP_FINAL_IGA_ADDR: usize = 0x8089_B624;
     /// Stock `MIS_inhibit` routine writing `lv_inh_app_det_mis` (called at `0x808AA672`).
     pub const STOCK_MIS_INHIBIT_ADDR: usize = 0x808A_C618;
+    /// Stock BSW GPTA PWM period setter (`fn(channel: u32, period_ticks: u32)`).
+    pub const BSW_PWM_SET_PERIOD_ADDR: usize = 0x800A_8728;
+    /// Stock BSW GPTA PWM duty setter (`fn(channel: u32, duty_14: u32)`).
+    pub const BSW_PWM_SET_DUTY_ADDR: usize = 0x800A_8758;
     /// Stock ASW software-reset routine (`fn(reset_code: u32)`, e.g. `0x0D01` for prog session).
     pub const STOCK_SW_RESET_ADDR: usize = 0x8010_F034;
 }
@@ -216,4 +220,11 @@ impl UdsBootControl for S50 {
     const PROG_SESSION_MAGIC_0: RwRamVar<u8> = RwRamVar::new(ram::PROG_SESSION_MAGIC_0_ADDR);
     const PROG_SESSION_MAGIC_1: RwRamVar<u8> = RwRamVar::new(ram::PROG_SESSION_MAGIC_1_ADDR);
     const STOCK_SW_RESET_ADDR: usize = fns::STOCK_SW_RESET_ADDR;
+}
+
+impl PneumaticWastegateBsw for S50 {
+    const PWM_WG_CHANNEL: u32 = 21;
+    const PWM_WG_TIMER_HZ: u32 = 351_562; // 90 MHz / 256 (stock 50 Hz period = 0x1B77 = 7031)
+    const BSW_PWM_SET_DUTY_ADDR: usize = fns::BSW_PWM_SET_DUTY_ADDR;
+    const BSW_PWM_SET_PERIOD_ADDR: usize = fns::BSW_PWM_SET_PERIOD_ADDR;
 }

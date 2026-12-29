@@ -20,7 +20,8 @@ Tracks hardware verification status for every patch across both supported ECU ar
 | :--- | :---: | :---: | :--- | :--- |
 | **`multimap`** | Untested | Untested | [multimap.md](docs/safety/multimap.md) | 20 hooks, 176 B worst-case stack, 60 B `.patch_ram` |
 | **`hsl`** | Untested | Untested | [hsl.md](docs/safety/hsl.md) | Test SimosTools & VW_Flash logging + `n == 0` prog reboot |
-| **`swg`** | Untested | Untested | [swg.md](docs/safety/swg.md) | Re-axis `ip_fac_bpa_sp[0..1]` for `(n, put_sp)` before testing |
+| **`swg`** | Untested | Untested | [swg.md](docs/safety/swg.md) | Re-axis `ip_fac_bpa_sp[0..1]` for `(n, put_sp)` (auto-exported `.xdf`) |
+| **`sewg`** | Untested | Untested | [sewg.md](docs/safety/sewg.md) | Set `lc_idx_bpa_swi=0`, `lc_idx_bpa_typ=0`, `lc_bpa_ctl_ena=0`, keep `c_conf_pin_var=0`; test pin A21 PWM (auto-exported `.xdf`) |
 | **`cbrick`** | Untested | Untested | [cbrick.md](docs/safety/cbrick.md) | Pinned CBOOT cave; test normal vs fatal (`>= 0xA4`) reset |
 | **`cop_off`** | Untested | Untested | [cop_off.md](docs/safety/cop_off.md) | Verify `tqi_teg_max_tur` and `lamb_ohp` stay active |
 | **`free_sap`** | Untested | Untested | [free_sap.md](docs/safety/free_sap.md) | Confirm MSC1 `0x2003` relay stays off; SAV untouched |
@@ -99,7 +100,7 @@ cargo run --release -p stp -- find-cave --stock firmware/stock/5G0906259L__0002.
 cargo run --release -p stp -- inspect patches/swg.stp
 
 # Inject and dynamically relocate/stack multiple .stp patches into stock firmware
-# (automatically emits build/patched.xdf when any patch has CAL_CAVE data; use --emit-xdf / --emit-xml / --no-xdf to customize)
+# (automatically emits build/patched.xdf when any patch has CAL_CAVE data or embedded OEM cal_defs, e.g. multimap/swg/sewg; use --emit-xdf / --emit-xml / --no-xdf to customize)
 cargo run --release -p stp -- inject patches/swg.stp patches/multimap.stp -o build/patched.bin --emit-xml build/patched.xml --emit-cal-map build/cal_map.json
 
 # Check whether one or more .stp patches are installed in a binary (supports relocated .stp v2)
