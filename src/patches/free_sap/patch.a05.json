@@ -7,7 +7,8 @@
       "enabled": true,
       "address": "0x80096710",
       "kind": "j",
-      "target_symbol": "scoom_free_sap_noop"
+      "target_symbol": "scoom_free_sap_noop",
+      "orig_bytes": "02 45 bb 30"
     }
   ]
 }

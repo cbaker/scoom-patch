@@ -7,13 +7,15 @@
       "enabled": true,
       "address": "0x80194B80",
       "kind": "call",
-      "target_symbol": "scoom_swg_axis1"
+      "target_symbol": "scoom_swg_axis1",
+      "orig_bytes": "6d f7 d3 84"
     },
     {
       "enabled": true,
       "address": "0x80194B94",
       "kind": "call",
-      "target_symbol": "scoom_swg_axis2"
+      "target_symbol": "scoom_swg_axis2",
+      "orig_bytes": "6d f7 c9 84"
     }
   ]
 }

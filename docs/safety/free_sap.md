@@ -2,7 +2,7 @@
 
 - **Source:** [src/patches/free_sap/src/lib.rs](../../src/patches/free_sap/src/lib.rs)
 - **Manifests:** [patch.s50.json](../../src/patches/free_sap/patch.s50.json) · [patch.a05.json](../../src/patches/free_sap/patch.a05.json)
-- **Tracked Patches:** `patches/free_sap.stp` (`0x0d88337b`) · `patches/free_sap_a05.stp` (`0x3db91e5e`)
+- **CI / Release Artifacts:** `free_sap.stp` (`0x0d88337b`) · `free_sap_a05.stp` (`0x3db91e5e`)
 - **Automated Verifier:** **PASS** (`ir`, `elf`, `stp`, `manifest` on `s50` and `a05`)
 
 ## 1. Safety Scope & Preserved OEM Protections

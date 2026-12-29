@@ -7,7 +7,8 @@
       "enabled": true,
       "address": "0x801B1F14",
       "kind": "j",
-      "target_symbol": "scoom_cop_off_ohp_limit"
+      "target_symbol": "scoom_cop_off_ohp_limit",
+      "orig_bytes": "b9 0f c8 be"
     }
   ]
 }

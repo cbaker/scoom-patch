@@ -2,7 +2,7 @@
 
 - **Source:** [src/patches/cop_off/src/lib.rs](../../src/patches/cop_off/src/lib.rs)
 - **Manifests:** [patch.s50.json](../../src/patches/cop_off/patch.s50.json) · [patch.a05.json](../../src/patches/cop_off/patch.a05.json)
-- **Tracked Patches:** `patches/cop_off.stp` (`0x02afd1fb`) · `patches/cop_off_a05.stp` (`0x89bb2d49`)
+- **CI / Release Artifacts:** `cop_off.stp` (`0x02afd1fb`) · `cop_off_a05.stp` (`0x89bb2d49`)
 - **Automated Verifier:** **PASS** (`ir`, `elf`, `stp`, `manifest` on `s50` and `a05`)
 
 ## 1. Safety Scope & Preserved OEM Protections

@@ -2,7 +2,7 @@
 
 - **Source:** [src/patches/immo_off/src/lib.rs](../../src/patches/immo_off/src/lib.rs)
 - **Manifests:** [patch.s50.json](../../src/patches/immo_off/patch.s50.json) · [patch.a05.json](../../src/patches/immo_off/patch.a05.json)
-- **Tracked Patches:** `patches/immo_off.stp` (`0xab5fa45b`) · `patches/immo_off_a05.stp` (`0x295f3852`)
+- **CI / Release Artifacts:** `immo_off.stp` (`0xab5fa45b`) · `immo_off_a05.stp` (`0x295f3852`)
 - **Automated Verifier:** **PASS** (`ir`, `elf`, `stp`, `manifest` on `s50` and `a05`)
 
 > [!WARNING]

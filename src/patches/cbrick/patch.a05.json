@@ -11,7 +11,8 @@
       "enabled": true,
       "address": "0x80801A3C",
       "kind": "call",
-      "target_symbol": "scoom_cbrick_validate_blocks"
+      "target_symbol": "scoom_cbrick_validate_blocks",
+      "orig_bytes": "6d 00 08 02"
     }
   ]
 }

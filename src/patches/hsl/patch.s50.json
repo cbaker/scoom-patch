@@ -7,7 +7,8 @@
       "enabled": true,
       "address": "0x80056240",
       "kind": "ptr32",
-      "target_symbol": "scoom_hsl_handler"
+      "target_symbol": "scoom_hsl_handler",
+      "orig_bytes": "50 0d 1c 80"
     }
   ]
 }

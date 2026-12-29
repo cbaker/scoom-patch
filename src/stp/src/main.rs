@@ -869,7 +869,28 @@ fn cmd_pack(args: &[String]) -> Result<(), String> {
                 hook.address
             ));
         }
-        let orig = stock[start..start + encoded.len()].to_vec();
+        let stock_slice = &stock[start..start + encoded.len()];
+        let orig = if let Some(expected) = &hook.orig_bytes {
+            if expected.len() != encoded.len() {
+                return Err(format!(
+                    "hook at 0x{:08x} manifest orig_bytes length ({}) != encoded hook length ({})",
+                    hook.address,
+                    expected.len(),
+                    encoded.len()
+                ));
+            }
+            if stock_slice != expected.as_slice() && !force {
+                return Err(format!(
+                    "hook at 0x{:08x} stock bytes ({}) do not match manifest orig_bytes ({}) (pass --force to override)",
+                    hook.address,
+                    fmt_hex(stock_slice, stock_slice.len()),
+                    fmt_hex(expected, expected.len())
+                ));
+            }
+            expected.clone()
+        } else {
+            stock_slice.to_vec()
+        };
         hunks.push(StpHunk {
             kind,
             address: hook.address,

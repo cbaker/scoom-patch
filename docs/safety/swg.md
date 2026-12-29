@@ -2,7 +2,7 @@
 
 - **Source:** [src/patches/swg/src/lib.rs](../../src/patches/swg/src/lib.rs)
 - **Manifests:** [patch.s50.json](../../src/patches/swg/patch.s50.json) · [patch.a05.json](../../src/patches/swg/patch.a05.json)
-- **Tracked Patches:** `patches/swg.stp` (`0x0c53582c`) · `patches/swg_a05.stp` (`0x916334ac`)
+- **CI / Release Artifacts:** `swg.stp` (`0x1de941f5`) · `swg_a05.stp` (`0x916334ac`)
 - **Automated Verifier:** **PASS** (`ir`, `elf`, `stp`, `manifest` on `s50` and `a05`)
 
 ## 1. Safety Scope & Preserved OEM Protections
@@ -60,4 +60,4 @@ Verified `s50` disassembly (4 instructions per hook):
 | :--- | :--- | :--- |
 | Uncalibrated stock `ip_fac_bpa_sp` axes/tables after flashing `swg` | Incorrect wastegate precontrol (under/overboost) | **Calibration requirement:** tuners must re-axis `ldp_fac_1_ip_fac_bpa_sp` (RPM) and `ldp_fac_2_ip_fac_bpa_sp` (boost `put_sp`) and populate both VVL maps (`[0..1]`). |
 | Out-of-range RPM or `put_sp` input | Table index out-of-bounds | Stock `SRV_AXIS_LOOKUP_U16` clamps inputs to axis endpoints. |
-| Tracked `swg.stp` size vs current ELF build | Minor 36 B vs 32 B code-cave delta | Tracked `swg.stp` passes CRC32 and all `verify_proofs.py` checks; current ELF build is 32 B (re-pack when stock OEM binary is available). |
+| CI-built `swg.stp` code-cave size | Uniform `32 B` on both targets | Built directly from source in CI/Releases via `tools/build_all_patches.sh` (replacing the older 36 B prebuilt blob). |

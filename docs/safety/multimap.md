@@ -2,7 +2,7 @@
 
 - **Source:** [src/patches/multimap/src/](../../src/patches/multimap/src/) (`lib.rs`, `cal.rs`, `nvm.rs`, `switch.rs`, `flex.rs`, `antilag.rs`, `tests.rs`)
 - **Manifests:** [patch.s50.json](../../src/patches/multimap/patch.s50.json) · [patch.a05.json](../../src/patches/multimap/patch.a05.json)
-- **Tracked Patches:** `patches/multimap.stp` (`0xe18bb339`) · `patches/multimap_a05.stp` (`0xbccedbd5`)
+- **CI / Release Artifacts:** `multimap.stp` (`0x0a1d7bf8`) · `multimap_a05.stp` (`0x49bc4cca`)
 - **Automated Verifier:** **PASS** (`ir`, `elf`, `stp`, `manifest` on `s50` and `a05`)
 
 ## 1. Safety Scope & Preserved OEM Protections
@@ -80,7 +80,7 @@ Per-entry worst-case stack and internal CSA call depth (identical on `s50` and `
 
 | Failure Mode | Effect | Mitigation / Residual Risk |
 | :--- | :--- | :--- |
-| **`lookup_1d_u16_volatile` `i32` intermediate range** | Signed overflow in `((y1 - y0) * pos) / span` if a table spans near `65,535` with a huge breakpoint gap | **Documented precondition:** `|y1 - y0| * pos <= i32::MAX` (`2,147,483,647`). Holds comfortably for all ECU RPM (`0..9000`), gear (`0..7`), and EGT tables; candidate future hardening is widening to `i64`/`u32` unsigned diff math (kept unchanged here to preserve tracked `.stp` bytes). |
+| **`lookup_1d_u16_volatile` `i32` intermediate range** | Signed overflow in `((y1 - y0) * pos) / span` if a table spans near `65,535` with a huge breakpoint gap | **Documented precondition:** `|y1 - y0| * pos <= i32::MAX` (`2,147,483,647`). Holds comfortably for all ECU RPM (`0..9000`), gear (`0..7`), and EGT tables; candidate future hardening is widening to `i64`/`u32` unsigned diff math. |
 | Overspeed threshold boundary | `rpm_n == target_rpm + overspeed_abort_rpm` stays active; aborts at `+ 1` | Implemented as strict `>` (`inp.rpm_n > overspeed_limit \|\| inp.rpm_n > max_rpm_hard`), verified in `proof_ral_every_safety_interlock_dominates`. |
 | Uninitialized `.patch_ram` on cold boot | Garbage state / wrong map slot | `STATE_MAGIC` guard re-initializes state cleanly on first access. |
 | Corrupted NVM spare halfword | Out-of-range map slot | Tagged `0xA500 \| slot` and validated `< map_count`; exhaustively proven over all `65,536` raw `u16` values. |

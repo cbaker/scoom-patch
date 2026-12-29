@@ -451,20 +451,34 @@ def verify_elf(
     return res
 
 
-def stp_path_for(patch: str, target: str) -> pathlib.Path:
+def stp_path_for(patch: str, target: str, stp_dir: pathlib.Path) -> pathlib.Path:
     suffix = "" if target == "s50" else f"_{target}"
-    return REPO_ROOT / "patches" / f"{patch}{suffix}.stp"
+    return stp_dir / f"{patch}{suffix}.stp"
 
 
-def verify_stp_and_manifests(patches: list[str], targets: list[str]) -> list[CheckResult]:
+def verify_orig_bytes_hex(raw: Any) -> str | None:
+    if not isinstance(raw, str):
+        return "must be a hex string"
+    cleaned = "".join(raw.split())
+    if cleaned.lower().startswith("0x"):
+        cleaned = cleaned[2:]
+    if len(cleaned) != 8:
+        return f"must be 4 bytes (8 hex chars), got {raw!r}"
+    try:
+        bytes.fromhex(cleaned)
+    except ValueError:
+        return f"contains invalid hex digits: {raw!r}"
+    return None
+
+
+def verify_manifests(targets: list[str]) -> list[CheckResult]:
     results: list[CheckResult] = []
-    cmd_prefix = stp_binary_cmd()
-
-    # Cross-patch hook collision & manifest patch_ram check per target.
+    # Cross-patch hook collision, orig_bytes, & manifest patch_ram check per target.
     for target in targets:
         seen_hooks: dict[int, str] = {}
         collision_errors: list[str] = []
         ram_errors: list[str] = []
+        orig_errors: list[str] = []
 
         for patch in ALL_PATCHES:
             manifest_path = REPO_ROOT / "src" / "patches" / patch / f"patch.{target}.json"
@@ -498,16 +512,41 @@ def verify_stp_and_manifests(patches: list[str], targets: list[str]) -> list[Che
                 else:
                     seen_hooks[addr] = patch
 
+                orig_bytes = hook.get("orig_bytes")
+                if orig_bytes is None:
+                    orig_errors.append(
+                        f"{patch}/{target}: hook 0x{addr:08X} missing required orig_bytes"
+                    )
+                else:
+                    err = verify_orig_bytes_hex(orig_bytes)
+                    if err:
+                        orig_errors.append(
+                            f"{patch}/{target}: hook 0x{addr:08X} orig_bytes {err}"
+                        )
+
         results.append(
             CheckResult(
                 kind="manifest",
                 patch="all",
                 target=target,
-                ok=not (collision_errors or ram_errors),
-                metrics={"total_hooks": len(seen_hooks), "collisions": len(collision_errors)},
-                errors=ram_errors + collision_errors,
+                ok=not (collision_errors or ram_errors or orig_errors),
+                metrics={
+                    "total_hooks": len(seen_hooks),
+                    "collisions": len(collision_errors),
+                    "orig_bytes_errors": len(orig_errors),
+                },
+                errors=ram_errors + collision_errors + orig_errors,
             )
         )
+
+    return results
+
+
+def verify_stp_files(
+    patches: list[str], targets: list[str], stp_dir: pathlib.Path
+) -> list[CheckResult]:
+    results: list[CheckResult] = []
+    cmd_prefix = stp_binary_cmd()
 
     # Individual .stp v2 binary checks.
     re_hunk = re.compile(
@@ -522,7 +561,7 @@ def verify_stp_and_manifests(patches: list[str], targets: list[str]) -> list[Che
         trailers = TRAILER_RANGES[target]
 
         for patch in patches:
-            p_path = stp_path_for(patch, target)
+            p_path = stp_path_for(patch, target, stp_dir)
             res = CheckResult(kind="stp", patch=patch, target=target, ok=True)
             if not p_path.is_file():
                 res.ok = False
@@ -634,7 +673,10 @@ def format_markdown(results: list[CheckResult]) -> str:
                 f"({m.get('code_policy')}), cal={m.get('cal_cave_bytes')}B, hunks={m.get('hunks')}"
             )
         else:
-            detail = f"hooks={m.get('total_hooks')}, collisions={m.get('collisions')}"
+            detail = (
+                f"hooks={m.get('total_hooks')}, collisions={m.get('collisions')}, "
+                f"orig_bytes_errors={m.get('orig_bytes_errors')}"
+            )
         if r.errors:
             detail += " — " + "; ".join(r.errors)
         lines.append(f"| `{r.kind}` | `{r.patch}` | `{r.target}` | **{status}** | {detail} |")
@@ -645,9 +687,23 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Verify scoom-patch static safety proofs.")
     parser.add_argument(
         "--mode",
-        choices=("ir", "stp", "ir-and-stp", "elf", "all"),
-        default="ir-and-stp",
+        choices=(
+            "ir",
+            "manifest",
+            "stp",
+            "ir-and-manifest",
+            "ir-and-stp",
+            "elf",
+            "all",
+        ),
+        default="ir-and-manifest",
         help="Verification mode to run.",
+    )
+    parser.add_argument(
+        "--stp-dir",
+        type=pathlib.Path,
+        default=REPO_ROOT / "patches",
+        help="Directory containing built .stp files (default: patches/).",
     )
     parser.add_argument(
         "--patch",
@@ -672,7 +728,7 @@ def main() -> int:
     targets = [args.target] if args.target else list(ALL_TARGETS)
 
     results: list[CheckResult] = []
-    if args.mode in ("ir", "ir-and-stp", "all"):
+    if args.mode in ("ir", "ir-and-manifest", "ir-and-stp", "all"):
         for patch in patches:
             ll_path = args.ll or (REPO_ROOT / "build" / patch / f"{patch}.ll")
             for target in targets:
@@ -686,8 +742,11 @@ def main() -> int:
                 manifest_path = REPO_ROOT / "src" / "patches" / patch / f"patch.{target}.json"
                 results.append(verify_elf(patch, target, disasm_path, sym_path, manifest_path))
 
+    if args.mode in ("manifest", "ir-and-manifest", "stp", "ir-and-stp", "all"):
+        results.extend(verify_manifests(targets))
+
     if args.mode in ("stp", "ir-and-stp", "all"):
-        results.extend(verify_stp_and_manifests(patches, targets))
+        results.extend(verify_stp_files(patches, targets, args.stp_dir))
 
     if args.json:
         print(json.dumps([asdict(r) for r in results], indent=2))
