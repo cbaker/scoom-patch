@@ -99,4 +99,32 @@ mod tests {
         assert!(!poll_debounced_edge(&mut cnt, false, 1));
         assert!(poll_debounced_edge(&mut cnt, true, 1));
     }
+
+    #[test]
+    fn proof_debounced_edge_single_fire_and_latch_immunity() {
+        for threshold in [1u8, 2, 5, 50, 250] {
+            let mut cnt = 0u8;
+            let mut fires = 0u32;
+            for tick in 1..=(threshold as u16 + 20) {
+                if poll_debounced_edge(&mut cnt, true, threshold) {
+                    fires += 1;
+                    assert_eq!(tick, threshold as u16);
+                }
+            }
+            assert_eq!(fires, 1, "threshold={threshold} must fire exactly once");
+            assert_eq!(cnt, DEBOUNCE_LATCHED);
+
+            // Release resets counter.
+            assert!(!poll_debounced_edge(&mut cnt, false, threshold));
+            assert_eq!(cnt, 0);
+
+            // Pre-latched state suppresses all held ticks until release.
+            cnt = DEBOUNCE_LATCHED;
+            for _ in 0..300 {
+                assert!(!poll_debounced_edge(&mut cnt, true, threshold));
+            }
+            assert!(!poll_debounced_edge(&mut cnt, false, threshold));
+            assert_eq!(cnt, 0);
+        }
+    }
 }

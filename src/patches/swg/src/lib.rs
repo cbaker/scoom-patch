@@ -75,6 +75,8 @@ mod tests {
     thread_local! {
         static MOCK_LAST_CALL: Cell<(*const u16, *mut u8, u16)> =
             const { Cell::new((ptr::null(), ptr::null_mut(), 0)) };
+        static MOCK_RPM: Cell<u16> = const { Cell::new(4250) };
+        static MOCK_PUT_SP: Cell<u16> = const { Cell::new(2680) };
     }
 
     struct MockEcu;
@@ -84,11 +86,11 @@ mod tests {
         const PUT_SP: RoRamVar<u16> = RoRamVar::new(0);
 
         unsafe fn read_engine_speed_n() -> u16 {
-            4250
+            MOCK_RPM.with(Cell::get)
         }
 
         unsafe fn read_put_sp() -> u16 {
-            2680
+            MOCK_PUT_SP.with(Cell::get)
         }
     }
 
@@ -137,5 +139,32 @@ mod tests {
                 (fake_axis2.as_ptr(), fake_dist2.as_mut_ptr(), 2680)
             );
         });
+    }
+
+    #[test]
+    fn proof_swg_forwards_full_u16_range_without_corrupting_ptrs() {
+        let fake_axis1 = [16u16, 1000, 2000];
+        let fake_axis2 = [10u16, 500, 1500];
+        let mut fake_dist1 = [0u8; 4];
+        let mut fake_dist2 = [0u8; 4];
+
+        for val in (0u16..=u16::MAX).step_by(257).chain([u16::MAX]) {
+            MOCK_RPM.with(|c| c.set(val));
+            MOCK_PUT_SP.with(|c| c.set(val));
+
+            unsafe {
+                run_swg_axis1::<MockEcu>(fake_axis1.as_ptr(), fake_dist1.as_mut_ptr(), 0xDEAD_BEEF);
+            }
+            MOCK_LAST_CALL.with(|c| {
+                assert_eq!(c.get(), (fake_axis1.as_ptr(), fake_dist1.as_mut_ptr(), val));
+            });
+
+            unsafe {
+                run_swg_axis2::<MockEcu>(fake_axis2.as_ptr(), fake_dist2.as_mut_ptr(), 0xCAFE_BABE);
+            }
+            MOCK_LAST_CALL.with(|c| {
+                assert_eq!(c.get(), (fake_axis2.as_ptr(), fake_dist2.as_mut_ptr(), val));
+            });
+        }
     }
 }

@@ -234,4 +234,63 @@ mod tests {
         let map = [[10u8, 50, 90], [30u8, 70, 110]];
         assert_eq!(lookup_2d_u8(&axis, &y_axis, &map, 32, 50), 40);
     }
+
+    #[test]
+    fn proof_offset_u8_codec_roundtrip_exhaustive() {
+        for z in 0u8..=u8::MAX {
+            for raw in 0u8..=u8::MAX {
+                assert_eq!(encode_offset_u8(decode_offset_u8(raw, z), z), raw);
+            }
+        }
+    }
+
+    #[test]
+    fn proof_blend_u8_min_q8_never_exceeds_stock() {
+        let weights = [0u8, 1, 2, 64, 127, 128, 192, 254, 255];
+        for stock in 0u8..=u8::MAX {
+            for target in 0u8..=u8::MAX {
+                let lo = stock.min(target);
+                assert_eq!(blend_u8_min_q8(stock, target, 0), stock);
+                assert_eq!(blend_u8_min_q8(stock, target, 255), lo);
+                for w in weights {
+                    let out = blend_u8_min_q8(stock, target, w);
+                    assert!(out <= stock);
+                    assert!(out >= lo);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn proof_blend_u8_q8_convex_hull_and_endpoints() {
+        let weights = [0u8, 1, 2, 64, 127, 128, 192, 254, 255];
+        for stock in 0u8..=u8::MAX {
+            for target in 0u8..=u8::MAX {
+                let lo = stock.min(target);
+                let hi = stock.max(target);
+                assert_eq!(blend_u8_q8(stock, target, 0), stock);
+                assert_eq!(blend_u8_q8(stock, target, 255), target);
+                for w in weights {
+                    let out = blend_u8_q8(stock, target, w);
+                    assert!(out >= lo && out <= hi);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn proof_lookup_1d_u8_bounded_and_dup_safe() {
+        let normal_axis = [0u8, 32, 96, 128, 255];
+        let dup_axis = [10u8, 50, 50, 128, 128];
+        let vals = [12u8, 240, 5, 199, 88];
+        let min_v = *vals.iter().min().unwrap();
+        let max_v = *vals.iter().max().unwrap();
+
+        for x in 0u8..=u8::MAX {
+            let out_norm = lookup_1d_u8(&normal_axis, &vals, x);
+            assert!(out_norm >= min_v && out_norm <= max_v);
+            let out_dup = lookup_1d_u8(&dup_axis, &vals, x);
+            assert!(out_dup >= min_v && out_dup <= max_v);
+        }
+    }
 }

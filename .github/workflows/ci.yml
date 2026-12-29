@@ -53,16 +53,19 @@ jobs:
           cargo check -p simos18 --target riscv32i-unknown-none-elf --release --no-default-features --features target-a05
           for NAME in swg multimap cbrick cop_off free_sap hsl immo_off; do
             ./tools/build_patch.sh "${NAME}" --stage=bc --target=s50
+            python3 ./tools/verify_proofs.py --mode=ir --patch="${NAME}" --target=s50
             ./tools/build_patch.sh "${NAME}" --stage=bc --target=a05
+            python3 ./tools/verify_proofs.py --mode=ir --patch="${NAME}" --target=a05
           done
 
       - name: Validate shell & Python tooling and tracked .stp patches
         shell: bash
         run: |
           bash -n tools/build_patch.sh ghidra/bootstrap.sh
-          python3 -m py_compile tools/make_synthetic_stock.py
+          python3 -m py_compile tools/make_synthetic_stock.py tools/verify_proofs.py
 
           cargo build --release -p stp
+          python3 ./tools/verify_proofs.py --mode=stp
 
           shopt -s nullglob
           for P in patches/*.stp; do
@@ -144,6 +147,7 @@ jobs:
 
             for NAME in swg multimap cbrick cop_off free_sap hsl immo_off; do
               ./tools/build_patch.sh "${NAME}" --stage=elf --target="${TARGET}" --stock="${STOCK}" --docker
+              python3 ./tools/verify_proofs.py --mode=elf --patch="${NAME}" --target="${TARGET}"
               cargo run --release -p stp -- pack "src/patches/${NAME}/patch.${TARGET}.json" \
                 --stock "${STOCK}" \
                 --elf "build/${NAME}/${NAME}.elf" \

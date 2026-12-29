@@ -3,6 +3,26 @@
 A reverse-engineering and custom-patch workspace for **Continental Simos 18 & 18.10** ECUs (Infineon TriCore TC1791 — e.g. Simos 18.1 `SC800S50` / `5G0906259L__0002`, Simos 18.10 `SCGA050` / `SCGA0531`), set up to author custom patches in `#![no_std]` Rust, compile them for TC1791 via **Rust-to-C transpilation**, and inject `.stp` (**Scoom Patch**) files into firmware binaries using a native Rust CLI.
 
 > **New to ECU reverse-engineering jargon?** Check out [glossary.md](glossary.md) for plain-English ("explain like I'm 5") definitions of terms like *code cave*, *cal cave*, *hook*, *hunk*, *A2L*, *XDF*, and the Rust-to-TriCore pipeline.
+>
+> **Safety proofs & verification:** See [docs/safety/README.md](docs/safety/README.md) for automated static verification (`P1`–`P7`), per-patch proof dossiers, and FMEA notes.
+
+## Physical Test Inventory
+
+Tracks hardware verification status for every patch across both supported ECU architectures. Update entries as patches complete bench and on-car testing.
+
+- **Untested** — Static proofs and host unit tests pass; awaiting physical hardware testing.
+- **Bench Verified** — Verified on a powered bench ECU (boot, diagnostics, and/or hook behavior confirmed).
+- **On-Car Verified** — Verified in a running vehicle across normal and boundary operating conditions.
+
+| Patch | Simos 18.1 (`S50` / `SC800S50`) | Simos 18.10 (`A05` / `SCGA050`) | Safety Proof | Notes |
+| :--- | :---: | :---: | :--- | :--- |
+| **`multimap`** | Untested | Untested | [multimap.md](docs/safety/multimap.md) | 20 hooks, 176 B worst-case stack, 60 B `.patch_ram` |
+| **`hsl`** | Untested | Untested | [hsl.md](docs/safety/hsl.md) | Test SimosTools & VW_Flash logging + `n == 0` prog reboot |
+| **`swg`** | Untested | Untested | [swg.md](docs/safety/swg.md) | Re-axis `ip_fac_bpa_sp[0..1]` for `(n, put_sp)` before testing |
+| **`cbrick`** | Untested | Untested | [cbrick.md](docs/safety/cbrick.md) | Pinned CBOOT cave; test normal vs fatal (`>= 0xA4`) reset |
+| **`cop_off`** | Untested | Untested | [cop_off.md](docs/safety/cop_off.md) | Verify `tqi_teg_max_tur` and `lamb_ohp` stay active |
+| **`free_sap`** | Untested | Untested | [free_sap.md](docs/safety/free_sap.md) | Confirm MSC1 `0x2003` relay stays off; SAV untouched |
+| **`immo_off`** | Untested | Untested | [immo_off.md](docs/safety/immo_off.md) | `A05` hook structurally matched; pending bench/car check |
 
 ## Repository Layout
 
@@ -15,6 +35,8 @@ A reverse-engineering and custom-patch workspace for **Continental Simos 18 & 18
 - `docker/` — Reproducible container (`Dockerfile.tricore`) bundling `llvm-cbe` and `tricore-elf-gcc` for macOS Apple Silicon and Linux.
 - `src/stp/` — Native Rust CLI (`stp`) to auto-discover safe flash caves (`find-cave`), pack relocatable `.stp` v2 patches (`pack`), inspect patches (`inspect`), dynamically relocate/stack patches (`inject`), check if patches are installed (`check`), and cleanly uninstall patches (`remove`).
 - `tools/build_patch.sh` — End-to-end Rust -> LLVM bitcode -> C -> TriCore ELF -> `.stp` + patched `.bin` build script.
+- `tools/verify_proofs.py` — Automated static safety verifier for LLVM IR, TriCore ELF/disassembly, manifests, and `.stp` v2 patches.
+- `docs/safety/` — Safety proof methodology ([docs/safety/README.md](docs/safety/README.md)) and per-patch proof dossiers.
 - `patches/` — Generated custom `.stp` patch files.
 
 ## Rust-to-C-to-TriCore Build Pipeline
@@ -42,18 +64,24 @@ Relocatable Scoom Patch (patches/<name>.stp v2) + Patched ECU Binary (build/<nam
 ### Quick Start
 
 ```bash
-# 1. Run host unit tests (simos18, patches, and stp injector)
+# 1. Run host unit tests & exhaustive logic proof tests (simos18, patches, and stp injector)
 make test
 
-# 2. Emit 32-bit LE LLVM bitcode locally (no Docker/TriCore toolchain needed)
+# 2. Verify LLVM IR proofs + manifests + tracked .stp v2 patches (no Docker needed)
+make verify-ir
+
+# 3. Emit 32-bit LE LLVM bitcode locally (no Docker/TriCore toolchain needed)
 make bc PATCH=example_patch
 
-# 3. Build the Docker image containing llvm-cbe + tricore-elf-gcc (one-time)
+# 4. Build the Docker image containing llvm-cbe + tricore-elf-gcc (one-time)
 make docker-image
 
-# 4. Run full Rust -> C -> TriCore ELF -> .stp + patched .bin build
+# 5. Run full Rust -> C -> TriCore ELF -> .stp + patched .bin build
 make patch PATCH=my_patch TARGET=s50
 # (or TARGET=a05 STOCK=firmware/stock/<a05>.bin)
+
+# 6. Run full safety verification (test + verify-ir + TriCore ELF/disasm proofs for S50 & A05)
+make verify
 ```
 
 ## Scoom Patch (`.stp`) Injector CLI (`src/stp`)
