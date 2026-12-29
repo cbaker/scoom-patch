@@ -78,7 +78,7 @@ cargo run --release -p stp -- check patches/swg.stp --bin build/patched.bin
 # Cleanly remove one or more .stp patches from a binary without disturbing other stacked patches
 cargo run --release -p stp -- remove patches/swg.stp --bin build/patched.bin -o build/unpatched.bin
 
-# Create a .stp patch by diffing a modified binary against stock
+# Create a fixed-address (.stp v1) patch by diffing a modified binary against stock
 cargo run --release -p stp -- create build/custom.bin --stock firmware/stock/<stock>.bin --name my_patch --sw-id SCGA050 -o patches/my_patch.stp
 ```
 
