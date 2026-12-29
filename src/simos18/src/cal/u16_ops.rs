@@ -314,4 +314,59 @@ mod tests {
             25000
         );
     }
+
+    #[test]
+    fn proof_blend_u16_q8_convex_hull_and_endpoints() {
+        let samples = [0u16, 1, 1024, 32_767, 32_768, 48_241, 65_534, 65_535];
+        for stock in samples {
+            for target in samples {
+                let lo = stock.min(target);
+                let hi = stock.max(target);
+                assert_eq!(blend_u16_q8(stock, target, 0), stock);
+                assert_eq!(blend_u16_q8(stock, target, 255), target);
+                for w in 0u8..=u8::MAX {
+                    let out = blend_u16_q8(stock, target, w);
+                    assert!(out >= lo && out <= hi);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn proof_offset_u16_codec_roundtrip_exhaustive() {
+        for raw in 0u16..=u16::MAX {
+            assert_eq!(
+                encode_offset_u16(decode_offset_u16(raw, 0x8000), 0x8000),
+                raw
+            );
+        }
+    }
+
+    #[test]
+    fn proof_lookup_1d_and_2d_u16_dup_safe_and_bounded() {
+        let dup_x = [1000u16, 2000, 2000, 6000];
+        let dup_y = [0u16, 2, 2, 6];
+        let vals_1d = [12_000u16, 48_241, 18_000, 36_000];
+        let map_2d = [
+            [12_000u16, 24_000, 28_000, 30_000],
+            [18_000u16, 36_000, 32_000, 48_241],
+            [20_000u16, 40_000, 34_000, 45_000],
+            [15_000u16, 26_000, 22_000, 40_000],
+        ];
+        let min_1d = *vals_1d.iter().min().unwrap();
+        let max_1d = *vals_1d.iter().max().unwrap();
+        let min_2d = map_2d.iter().flatten().copied().min().unwrap();
+        let max_2d = map_2d.iter().flatten().copied().max().unwrap();
+
+        let probe_x = [0u16, 1000, 1500, 2000, 2001, 4000, 6000, 9000];
+        let probe_y = [0u16, 1, 2, 3, 4, 6, 7];
+        for x in probe_x {
+            let v1 = lookup_1d_u16(&dup_x, &vals_1d, x);
+            assert!(v1 >= min_1d && v1 <= max_1d);
+            for y in probe_y {
+                let v2 = lookup_2d_u16(&dup_x, &dup_y, &map_2d, x, y);
+                assert!(v2 >= min_2d && v2 <= max_2d);
+            }
+        }
+    }
 }

@@ -100,4 +100,11 @@ mod tests {
             assert_eq!(MOCK_OHP_OUT.with(Cell::get), raw_tqi);
         }
     }
+
+    #[test]
+    fn proof_turbine_ohp_limit_preserved_exhaustive() {
+        for raw_tqi in 0u16..=u16::MAX {
+            assert_eq!(select_ohp_torque_limit(raw_tqi), raw_tqi);
+        }
+    }
 }

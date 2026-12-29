@@ -613,4 +613,92 @@ mod tests {
         let (_, nrc, _, _) = call_hsl(&[0x3E, 0x99, 0x00], 64);
         assert_eq!(nrc, 0x13);
     }
+
+    #[test]
+    fn proof_subfn_10_rpm_interlock_exhaustive() {
+        reset_mock();
+        for rpm in 1u16..=u16::MAX {
+            MOCK.with(|s| s.borrow_mut().engine_speed = rpm);
+            let (_, nrc, _, _) = call_hsl(&[0x3E, 0x10, 0x02], 64);
+            assert_eq!(nrc, NRC_INVALID_LENGTH_OR_FORMAT, "rpm={rpm}");
+        }
+        assert_eq!(MOCK.with(|s| s.borrow().reboot_count), 0);
+    }
+
+    #[test]
+    fn proof_mem_subfns_never_overflow_pdu_buffer() {
+        const CANARY: u8 = 0x5A;
+        let max_lens = [1u16, 2, 8, 9, 16, 32];
+        let lens = [0u16, 1, 7, 8, 15, 16, 31, 32, 0xFFFE, 0xFFFF];
+
+        let run_guarded = |req: &[u8], max_len: u16| -> (u8, u16) {
+            let guard_start = max_len as usize;
+            let buf_size = guard_start.max(req.len()) + 64;
+            let mut buf = vec![CANARY; buf_size];
+            buf[..req.len()].copy_from_slice(req);
+
+            let mut nrc: u8 = 0xAA;
+            let max_len_val = max_len;
+            let mut pdu_len = req.len() as u16;
+            let mut buf_ptr: *mut u8 = buf.as_mut_ptr();
+            let mut msg = UdsMsg {
+                _pad0: [0; 2],
+                nrc: &raw mut nrc,
+                _pad1: [0; 4],
+                max_len: &raw const max_len_val,
+                pdu_len: &raw mut pdu_len,
+                _pad2: 0,
+                pdu_buf: &raw mut buf_ptr,
+            };
+            let mut ctx = UdsContext {
+                _pad0: [0; 7],
+                msg: &raw mut msg,
+            };
+            unsafe { handle_hsl_context::<MockBackend>(&raw mut ctx) };
+            for (i, &b) in buf[guard_start..].iter().enumerate() {
+                if i >= req.len().saturating_sub(guard_start) {
+                    assert_eq!(b, CANARY, "overflow past max_len={max_len} at offset +{i}");
+                }
+            }
+            if nrc == 0x00 {
+                assert!(
+                    pdu_len <= max_len,
+                    "positive response pdu_len={pdu_len} > max_len={max_len}"
+                );
+            }
+            (nrc, pdu_len)
+        };
+
+        for max_len in max_lens {
+            for len in lens {
+                reset_mock();
+                let hi = (len >> 8) as u8;
+                let lo = len as u8;
+
+                // subfn 0x03 read memory
+                let read_req = [0x3E, 0x03, 0x00, 0x00, 0x01, 0x00, hi, lo];
+                run_guarded(&read_req, max_len);
+
+                // subfn 0x02 write memory with matching & mismatched small payloads
+                for payload_len in [0usize, 1, 4, 8] {
+                    let mut write_req = vec![0x3E, 0x02, 0x00, 0x00, 0x01, 0x00, hi, lo];
+                    write_req.resize(8 + payload_len, 0x33);
+                    run_guarded(&write_req, max_len);
+                }
+
+                // subfn 0x04 scatter/gather list read whose cumulative bytes exceed max_len
+                MOCK.with(|s| {
+                    let mut st = s.borrow_mut();
+                    let mut addr = 0x0400usize;
+                    for _ in 0..8 {
+                        st.mem[addr..addr + 5].copy_from_slice(&[6, 0x00, 0x00, 0x02, 0x00]);
+                        addr += 5;
+                    }
+                    st.mem[addr] = 0;
+                });
+                let list_req = [0x3E, 0x04, 0x00, 0x00, 0x04, 0x00, hi, lo];
+                run_guarded(&list_req, max_len);
+            }
+        }
+    }
 }

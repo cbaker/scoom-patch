@@ -2,7 +2,7 @@
 
 Open-source ECU patches built in Rust for **Continental Simos 18.1 (`S50` / MK7)** and **Simos 18.10 (`A05` / MK7.5)**. Designed to be transparent, easy to stack, and pleasant to tune.
 
-> Want the deeper engineering breakdown or ECU jargon translated? Check out [README.md](README.md) and [glossary.md](glossary.md).
+> Want the deeper engineering breakdown, safety proofs, or ECU jargon translated? Check out [README.md](README.md), [docs/safety/README.md](docs/safety/README.md), and [glossary.md](glossary.md).
 
 ---
 
@@ -19,15 +19,15 @@ Open-source ECU patches built in Rust for **Continental Simos 18.1 (`S50` / MK7)
 
 ## Available Patches
 
-| Patch | What It Does | Targets |
-| :--- | :--- | :--- |
-| **`multimap`** | Cruise-stalk map switching, ethanol flex fuel, and quiet rolling antilag | `S50`, `A05` |
-| **`hsl`** | High-speed OBD data logging and flashing support | `S50`, `A05` |
-| **`swg`** | Simple direct **RPM × Target Boost** wastegate control | `S50`, `A05` |
-| **`cbrick`** | Bootloader crash recovery to help prevent bricked ECUs | `S50`, `A05` |
-| **`cop_off`** | Removes the catalyst/GPF torque ceiling for high-power builds | `S50`, `A05` |
-| **`free_sap`** | Keeps the Secondary Air Pump output permanently off | `S50`, `A05` |
-| **`immo_off`** | Software immobilizer bypass for swaps, bench ECUs, and race cars | `S50`, `A05`* |
+| Patch | What It Does | Targets | Safety Proof |
+| :--- | :--- | :--- | :--- |
+| **`multimap`** | Cruise-stalk map switching, ethanol flex fuel, and quiet rolling antilag | `S50`, `A05` | [multimap.md](docs/safety/multimap.md) |
+| **`hsl`** | High-speed OBD data logging and flashing support | `S50`, `A05` | [hsl.md](docs/safety/hsl.md) |
+| **`swg`** | Simple direct **RPM × Target Boost** wastegate control | `S50`, `A05` | [swg.md](docs/safety/swg.md) |
+| **`cbrick`** | Bootloader crash recovery to help prevent bricked ECUs | `S50`, `A05` | [cbrick.md](docs/safety/cbrick.md) |
+| **`cop_off`** | Removes the catalyst/GPF torque ceiling for high-power builds | `S50`, `A05` | [cop_off.md](docs/safety/cop_off.md) |
+| **`free_sap`** | Keeps the Secondary Air Pump output permanently off | `S50`, `A05` | [free_sap.md](docs/safety/free_sap.md) |
+| **`immo_off`** | Software immobilizer bypass for swaps, bench ECUs, and race cars | `S50`, `A05`* | [immo_off.md](docs/safety/immo_off.md) |
 
 *\*`immo_off` on `A05` is structurally matched and awaiting on-car verification.*
 

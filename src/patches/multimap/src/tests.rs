@@ -1520,3 +1520,163 @@ fn ral_timeout_egt_abort_cooldown_misfire_tail_and_mil_blink() {
     assert_eq!(state.ral.abort_reason, RAL_EXIT_EGT);
     assert_eq!(state.ral.cooldown_ticks, cal.ral.cooldown_ticks);
 }
+
+#[test]
+fn proof_nvm_load_sanitizes_all_65536_raw_values() {
+    let mut cal = MultiMapCal::default_cal();
+    for map_count in [1u8, 3, NUM_MAPS as u8] {
+        cal.map_count = map_count;
+        cal.default_map = 0;
+        let mut nvm_block = [0u16; 52];
+        for raw in 0u16..=u16::MAX {
+            nvm_block[NVM_SLOT_U16_INDEX] = raw;
+            let mut state = MultiMapState::zeroed();
+            unsafe { nvm_load_state(&raw mut state, &raw const cal, nvm_block.as_ptr()) };
+            assert_eq!(state.magic, STATE_MAGIC);
+            assert!(
+                state.active_map < map_count,
+                "raw=0x{raw:04X}, active_map={}, map_count={map_count}",
+                state.active_map
+            );
+            assert!(
+                state.pending_map < map_count,
+                "raw=0x{raw:04X}, pending_map={}, map_count={map_count}",
+                state.pending_map
+            );
+        }
+    }
+}
+
+#[test]
+fn proof_ral_every_safety_interlock_dominates() {
+    let mut cal = MultiMapCal::default_cal();
+    cal.ral.map_enables = [1; NUM_MAPS];
+
+    type RalAbort = (
+        &'static str,
+        fn(&mut RalInputs, &mut MultiMapState, &mut MultiMapCal),
+    );
+    let aborts: [RalAbort; 11] = [
+        ("brake active", |i, _, _| i.brake_pressed = true),
+        ("MT clutch active", |i, _, _| {
+            i.is_manual_trans = true;
+            i.clutch_pressed = true;
+        }),
+        ("pedal below hold", |i, _, c| {
+            i.pedal_pv_av_h = c.ral.min_pedal_hold.saturating_sub(1);
+        }),
+        ("speed below min", |i, _, c| {
+            i.speed_kph = c.ral.min_speed_kph.saturating_sub(1);
+        }),
+        ("speed above max", |i, _, c| {
+            i.speed_kph = c.ral.max_speed_kph.saturating_add(1);
+        }),
+        ("overspeed abort", |i, s, c| {
+            i.rpm_n = s
+                .ral
+                .target_rpm
+                .saturating_add(c.ral.overspeed_abort_rpm)
+                .saturating_add(1);
+        }),
+        ("EGT abort", |i, _, c| i.egt_tur_up = c.ral.max_egt_abort),
+        ("duration timeout", |_, s, c| {
+            s.ral.active_ticks = c.ral.max_duration_ticks;
+        }),
+        ("map menu open", |i, _, _| i.menu_active = true),
+        ("gear neutral", |i, _, _| i.gear = 0),
+        ("map RAL disabled", |_, _, c| c.ral.map_enables[0] = 0),
+    ];
+
+    for (label, inject) in aborts {
+        let mut c = cal;
+        let mut s = MultiMapState::zeroed();
+        let ready = ral_ready_inputs();
+        let (sup, gate) = unsafe { step_ral_state(&raw mut s, &raw const c, ready) };
+        assert!(sup && gate && s.ral.phase == RAL_PHASE_ACTIVE);
+
+        let mut fault_inp = ready;
+        inject(&mut fault_inp, &mut s, &mut c);
+        unsafe { step_ral_state(&raw mut s, &raw const c, fault_inp) };
+        assert_ne!(
+            s.ral.phase, RAL_PHASE_ACTIVE,
+            "safety interlock '{label}' failed to exit RAL_PHASE_ACTIVE"
+        );
+    }
+}
+
+#[test]
+fn proof_ral_fail_safe_bounds() {
+    let mut cal = MultiMapCal::default_cal();
+    cal.ral.map_enables = [1; NUM_MAPS];
+    cal.ral.lambda_ceiling = 819;
+    let mut state = MultiMapState::zeroed();
+    state.ral.phase = RAL_PHASE_ACTIVE;
+    state.ral.ramp_weight = 255;
+
+    let samples = [0u16, 1, 512, 819, 1024, 15_000, 30_000, 48_241, 65_535];
+    for normal in samples {
+        for map_ceil in samples {
+            let put_out =
+                unsafe { apply_ral_put_sp(&raw mut state, &raw const cal, normal, map_ceil, 3500) };
+            assert!(put_out <= map_ceil);
+        }
+        let lam_out = unsafe { apply_ral_lambda(&raw mut state, &raw const cal, normal) };
+        assert!(lam_out <= normal);
+    }
+
+    for stock in 0u8..=u8::MAX {
+        for target in 0u8..=u8::MAX {
+            for w in [0u8, 1, 64, 128, 192, 255] {
+                assert!(blend_ign_retard_q8(stock, target, w) <= stock);
+            }
+        }
+    }
+}
+
+#[test]
+fn proof_flex_neutral_or_disabled_is_exact_identity() {
+    let mut state = MultiMapState::zeroed();
+    for w in [0u8, 1, 64, 128, 255] {
+        state.flex.weights = [w; FLEX_NUM_WEIGHTS];
+        for stock in 0u8..=u8::MAX {
+            assert_eq!(
+                unsafe { apply_flex_ign(&raw mut state, stock, 0, false) },
+                stock
+            );
+            assert_eq!(
+                unsafe { apply_flex_ign(&raw mut state, stock, FLEX_IGN_ZERO_OFFSET, true) },
+                stock
+            );
+            assert_eq!(
+                unsafe { apply_flex_mpi(&raw mut state, stock, 0, false) },
+                stock
+            );
+            assert_eq!(
+                unsafe { apply_flex_mpi(&raw mut state, stock, FLEX_MPI_ZERO_OFFSET, true) },
+                stock
+            );
+            assert_eq!(
+                unsafe { apply_flex_ign_temp_fac(&raw mut state, stock, false) },
+                stock
+            );
+        }
+        for stock in [0u16, 1, 512, 1024, 32_767, 32_768, 48_241, 65_535] {
+            assert_eq!(
+                unsafe { apply_flex_lambda(&raw mut state, stock, 0, false) },
+                stock
+            );
+            assert_eq!(
+                unsafe { apply_flex_lambda(&raw mut state, stock, FLEX_U16_ZERO_OFFSET, true) },
+                stock
+            );
+        }
+    }
+
+    state.flex.weights[WEIGHT_IGN_TEMP_FAC] = FLEX_WEIGHT_UNITY;
+    for stock in 0u8..=u8::MAX {
+        assert_eq!(
+            unsafe { apply_flex_ign_temp_fac(&raw mut state, stock, true) },
+            stock
+        );
+    }
+}
