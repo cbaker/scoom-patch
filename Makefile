@@ -2,7 +2,7 @@ PATCH ?= example_patch
 TARGET ?=
 STOCK ?=
 DOCKER_IMAGE ?= scoom-patch-tricore:latest
-ALL_PATCHES := cbrick cop_off free_sap hsl immo_off multimap swg
+ALL_PATCHES := cbrick cop_off free_sap hsl immo_off multimap sewg swg
 
 BUILD_ARGS := $(if $(TARGET),--target=$(TARGET),) $(if $(STOCK),--stock=$(STOCK),)
 
@@ -17,7 +17,7 @@ help:
 	@echo "  make elf PATCH=<name>  Compile transpiled C -> TriCore TC1791 ELF"
 	@echo "  make patch PATCH=<name> Full Rust -> C -> TriCore -> .stp + patched .bin"
 	@echo "                         (optional: TARGET=s50|a05 STOCK=firmware/stock/<file>.bin)"
-	@echo "  make patches           Build & verify all 14 .stp v2 patches into patches/ (no OEM bin needed)"
+	@echo "  make patches           Build & verify all 16 .stp v2 patches into patches/ (no OEM bin needed)"
 	@echo "  make verify-ir         Verify LLVM IR proofs + manifests (no Docker needed)"
 	@echo "  make verify            Run test, verify-ir, and full TriCore ELF/disasm/.stp proofs (S50 & A05)"
 	@echo "  make docker-image      Build the llvm-cbe + tricore-elf-gcc Docker image"

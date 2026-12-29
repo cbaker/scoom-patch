@@ -5,8 +5,8 @@
 
 use crate::signals::{
     AxisLookupAsw, CbootRecovery, EngineSignals, FlexFuelAsw, FlexFuelSignals, Map2dLookupAsw,
-    MultiMapAsw, MultiMapSignals, OhpTorqueLimit, RoRamVar, RollingAntilagAsw,
-    RollingAntilagSignals, RwRamVar, UdsBootControl,
+    MultiMapAsw, MultiMapSignals, OhpTorqueLimit, PneumaticWastegateBsw, RoRamVar,
+    RollingAntilagAsw, RollingAntilagSignals, RwRamVar, UdsBootControl,
 };
 
 /// Zero-sized target marker type for Simos 18.10 `SCGA050` (`8V0906259Q__0002`).
@@ -90,6 +90,10 @@ pub mod fns {
     pub const SRV_MAP_2D_LOOKUP_U8_ADDR: usize = 0x8007_3DE0;
     /// 2D bilinear `u16` map interpolation helper (`FUN_800741e0`).
     pub const SRV_MAP_2D_LOOKUP_U16_ADDR: usize = 0x8007_41E0;
+    /// Stock BSW GPTA PWM period setter (`fn(channel: u32, period_ticks: u32)`).
+    pub const BSW_PWM_SET_PERIOD_ADDR: usize = 0x8009_A41C;
+    /// Stock BSW GPTA PWM duty setter (`fn(channel: u32, duty_14: u32)`).
+    pub const BSW_PWM_SET_DUTY_ADDR: usize = 0x8009_A44C;
     /// Stock MIL lamp output task updating `lv_mil` (called at `0x808FB426` & `0x80991C66`).
     pub const STOCK_MIL_TASK_ADDR: usize = 0x8008_176C;
     /// Stock dashboard tachometer display update routine (`NDispOptm`, called at `0x80196BD2`).
@@ -210,4 +214,11 @@ impl UdsBootControl for A05 {
     const PROG_SESSION_MAGIC_0: RwRamVar<u8> = RwRamVar::new(ram::PROG_SESSION_MAGIC_0_ADDR);
     const PROG_SESSION_MAGIC_1: RwRamVar<u8> = RwRamVar::new(ram::PROG_SESSION_MAGIC_1_ADDR);
     const STOCK_SW_RESET_ADDR: usize = fns::STOCK_SW_RESET_ADDR;
+}
+
+impl PneumaticWastegateBsw for A05 {
+    const PWM_WG_CHANNEL: u32 = 22;
+    const PWM_WG_TIMER_HZ: u32 = 312_500; // 80 MHz / 256 (stock 50 Hz period = 0x186A = 6250)
+    const BSW_PWM_SET_DUTY_ADDR: usize = fns::BSW_PWM_SET_DUTY_ADDR;
+    const BSW_PWM_SET_PERIOD_ADDR: usize = fns::BSW_PWM_SET_PERIOD_ADDR;
 }

@@ -15,10 +15,10 @@ This directory documents the **static, structural, and mathematical safety proof
 | ID | Property | How It Is Proven |
 | :--- | :--- | :--- |
 | **`P1`** | **Panic-, Trap-, & FPU-Free** | `tools/verify_proofs.py --mode=ir` verifies zero panic/unwrap/abort/`llvm.trap` calls, zero `unreachable` terminators, zero floating-point ops, zero non-`llvm.*` external declarations, and zero dynamic `alloca` in LLVM IR (`.ll`). `--mode=elf` verifies zero forbidden privileged/trap TC1791 opcodes (`debug`, `trapv`, `trapsv`, `syscall`, `disable`, `enable`, `mtcr`, `mfcr`, `rfe`, `rstv`, `bisr`, `wait`, `isync`, `dsync`). |
-| **`P2`** | **Bounded Execution, Stack, & CSA** | `--mode=elf` builds the internal call graph from `.disasm`, proves it is acyclic (DAG / zero recursion), and enforces strict per-entry stack and internal CSA depth budgets (`0 B` / `0` CSA for all patches except `multimap`, budgeted `<= 256 B` / `<= 4` CSA). Division ops are audited (`0` in 6 of 7 patches; guarded in `multimap`). |
+| **`P2`** | **Bounded Execution, Stack, & CSA** | `--mode=elf` builds the internal call graph from `.disasm`, proves it is acyclic (DAG / zero recursion), and enforces strict per-entry stack and internal CSA depth budgets (`0 B` / `0` CSA for all patches except `multimap`, budgeted `<= 256 B` / `<= 4` CSA). Division ops are audited (`0` in 6 of 8 patches; `1` guarded reset-init `div.u` in `sewg`; guarded in `multimap`). |
 | **`P3`** | **TriCore EABI & Hook Soundness** | `--mode=elf` verifies every hook `target_symbol` exists in `.sym`/`.disasm`, `call`/`j` hook addresses are 2-byte aligned, `ptr32` hook addresses are 4-byte aligned, and every `kind: "j"` target is a 0-byte-stack leaf function ending in `ret` so caller `%a11` is preserved. Struct offsets are guarded by compile-time assertions on 32-bit targets where raw ECU structs are mapped (`hsl`). |
-| **`P4`** | **Flash & RAM Partition Isolation** | `--mode=manifest` validates all 14 `patch.{s50,a05}.json` manifests (zero cross-patch hook collisions, required 4-byte `orig_bytes`, zero `patch_ram` overlap with SimosTools/VW_Flash HSL RAM `0xB001E700..0xB001FF00` / `0x9001E700..0x9001FF00`). `--mode=stp` validates all 14 CI/release-built `.stp` v2 binaries (zero hunks in SBOOT `0x80000000..0x8001C000`, zero hunks in `0x600`-byte partition signature trailers, only `cbrick` in CBOOT and `CODE=pinned`). `--mode=elf` enforces `.data`/`.sdata == 0` and `.patch_ram <= manifest max_size`. |
-| **`P5`** | **CRC32 & Bit-Exact Reversibility** | `tools/build_all_patches.sh` builds all 14 `.stp` v2 patches, verifies format, CRC32, and `Stock Check: OK` via `stp inspect`, injects/checks/removes stacked patches against synthetic `s50`/`a05` stock images, and asserts byte-for-byte restoration (`cmp -s`). |
+| **`P4`** | **Flash & RAM Partition Isolation** | `--mode=manifest` validates all 16 `patch.{s50,a05}.json` manifests (zero cross-patch hook collisions, required 4-byte `orig_bytes`, zero `patch_ram` overlap with SimosTools/VW_Flash HSL RAM `0xB001E700..0xB001FF00` / `0x9001E700..0x9001FF00`). `--mode=stp` validates all 16 CI/release-built `.stp` v2 binaries (zero hunks in SBOOT `0x80000000..0x8001C000`, zero hunks in `0x600`-byte partition signature trailers, only `cbrick` in CBOOT and `CODE=pinned`). `--mode=elf` enforces `.data`/`.sdata == 0` and `.patch_ram <= manifest max_size`. |
+| **`P5`** | **CRC32 & Bit-Exact Reversibility** | `tools/build_all_patches.sh` builds all 16 `.stp` v2 patches, verifies format, CRC32, and `Stock Check: OK` via `stp inspect`, injects/checks/removes stacked patches against synthetic `s50`/`a05` stock images, and asserts byte-for-byte restoration (`cmp -s`). |
 | **`P6`** | **Exhaustive Logic & Interlock Invariants** | `cargo test --workspace` runs deterministic host unit tests plus exhaustive/property-style `proof_*` tests covering safety interlocks, buffer-overflow guards, NVM corruption sanitization, offset-binary round-trips, Q7/Q8 bounds, and ramp termination. |
 | **`P7`** | **Residual Risks & Preconditions** | Each per-patch dossier documents an FMEA table, preserved OEM protections, known preconditions, and items requiring physical bench/on-car verification. |
 
@@ -42,10 +42,12 @@ Metrics below are produced by `tools/verify_proofs.py` against current `s50` and
 | **`immo_off`** | `a05` | 8 B | 0 B | 0 B | 0 B | 0 | 0 / 0 | 1 (`j`) | `0x295f3852` | auto-reloc | **PASS** | [immo_off.md](immo_off.md) |
 | **`multimap`** | `s50` | 6,228 B | 1,896 B | 60 B | 176 B | 2 | 21 / 5 | 20 (3 `ptr32`, 17 `call`) | `0x0a1d7bf8` | auto-reloc | **PASS** | [multimap.md](multimap.md) |
 | **`multimap`** | `a05` | 6,248 B | 1,928 B | 60 B | 176 B | 2 | 21 / 5 | 20 (3 `ptr32`, 17 `call`) | `0x49bc4cca` | auto-reloc | **PASS** | [multimap.md](multimap.md) |
-| **`swg`** | `s50` | 32 B | 0 B | 0 B | 0 B | 0 | 0 / 0 | 2 (`call`) | `0x1de941f5` | auto-reloc | **PASS** | [swg.md](swg.md) |
-| **`swg`** | `a05` | 32 B | 0 B | 0 B | 0 B | 0 | 0 / 0 | 2 (`call`) | `0x916334ac` | auto-reloc | **PASS** | [swg.md](swg.md) |
+| **`sewg`** | `s50` | 104 B | 0 B | 0 B | 0 B | 0 | 1 / 1 | 5 (2 `call`, 3 `j`) | `0x0f9337ed` | auto-reloc | **PASS** | [sewg.md](sewg.md) |
+| **`sewg`** | `a05` | 104 B | 0 B | 0 B | 0 B | 0 | 1 / 1 | 5 (2 `call`, 3 `j`) | `0x5f3325a4` | auto-reloc | **PASS** | [sewg.md](sewg.md) |
+| **`swg`** | `s50` | 32 B | 0 B | 0 B | 0 B | 0 | 0 / 0 | 2 (`call`) | `0xb0ec010f` | auto-reloc | **PASS** | [swg.md](swg.md) |
+| **`swg`** | `a05` | 32 B | 0 B | 0 B | 0 B | 0 | 0 / 0 | 2 (`call`) | `0x9f4e458d` | auto-reloc | **PASS** | [swg.md](swg.md) |
 
-All 27 hook sites per target (`s50` and `a05`) are verified collision-free and carry explicit 4-byte `orig_bytes` signatures in `patch.{s50,a05}.json`.
+All 32 hook sites per target (`s50` and `a05`) are verified collision-free and carry explicit 4-byte `orig_bytes` signatures in `patch.{s50,a05}.json`.
 
 ---
 
@@ -58,7 +60,7 @@ make test
 # LLVM IR proofs + manifest checks (no Docker needed)
 make verify-ir
 
-# Full suite: test + verify-ir + build & verify all 14 .stp v2 patches (A05 & S50)
+# Full suite: test + verify-ir + build & verify all 16 .stp v2 patches (A05 & S50)
 make verify
 ```
 

@@ -215,28 +215,55 @@ fn resolve_manifest_cal_defs(
     if manifest_defs.is_empty() {
         return Ok(Vec::new());
     }
-    let cal_base = cal_base.ok_or_else(|| {
-        "manifest defines 'cal_defs' but patch has no non-empty CAL_CAVE".to_string()
-    })?;
 
-    // Pass 1: resolve every entry's base offset within CAL_CAVE and index entries by optional `id`
+    // Pass 1: resolve every entry's base offset within CAL_CAVE (or absolute OEM TC1791 flash
+    // address >= 0x8000_0000) and index entries by optional `id`.
     let mut resolved_offsets = Vec::with_capacity(manifest_defs.len());
     let mut by_id: HashMap<&str, (usize, u32)> = HashMap::new();
     for (idx, d) in manifest_defs.iter().enumerate() {
-        let sym_off = match &d.symbol {
-            Some(sym) => resolve_cal_symbol_offset(sym, cal_base, cal_len, parsed_elf, symbols)?,
-            None => 0,
-        };
-        let cal_offset = sym_off
-            .checked_add(d.offset)
-            .ok_or_else(|| format!("cal_def '{}' offset overflow", d.name))?;
         let byte_len = d.rows as u32 * d.cols as u32 * d.data_type.byte_size();
-        if cal_offset + byte_len > cal_len {
-            return Err(format!(
-                "cal_def '{}' (offset 0x{cal_offset:x}, {byte_len}B) exceeds CAL_CAVE size ({cal_len}B)",
-                d.name
-            ));
-        }
+        let cal_offset = if let Some(fixed_addr) = d.address {
+            let addr = fixed_addr
+                .checked_add(d.offset)
+                .ok_or_else(|| format!("cal_def '{}' address overflow", d.name))?;
+            if addr < 0x8000_0000 {
+                return Err(format!(
+                    "cal_def '{}' address 0x{addr:08X} must be a TC1791 flash address (>= 0x80000000)",
+                    d.name
+                ));
+            }
+            simos18_addr_to_file_offset(addr)
+                .map_err(|e| format!("cal_def '{}' address 0x{addr:08X}: {e}", d.name))?;
+            let end_addr = addr
+                .checked_add(byte_len.saturating_sub(1))
+                .ok_or_else(|| format!("cal_def '{}' end address overflow", d.name))?;
+            simos18_addr_to_file_offset(end_addr)
+                .map_err(|e| format!("cal_def '{}' end address 0x{end_addr:08X}: {e}", d.name))?;
+            addr
+        } else {
+            let cal_base = cal_base.ok_or_else(|| {
+                format!(
+                    "cal_def '{}' requires a non-empty CAL_CAVE or an explicit OEM 'address'",
+                    d.name
+                )
+            })?;
+            let sym_off = match &d.symbol {
+                Some(sym) => {
+                    resolve_cal_symbol_offset(sym, cal_base, cal_len, parsed_elf, symbols)?
+                }
+                None => 0,
+            };
+            let rel_offset = sym_off
+                .checked_add(d.offset)
+                .ok_or_else(|| format!("cal_def '{}' offset overflow", d.name))?;
+            if rel_offset + byte_len > cal_len {
+                return Err(format!(
+                    "cal_def '{}' (offset 0x{rel_offset:x}, {byte_len}B) exceeds CAL_CAVE size ({cal_len}B)",
+                    d.name
+                ));
+            }
+            rel_offset
+        };
         if let Some(id) = &d.id
             && by_id.insert(id.as_str(), (idx, cal_offset)).is_some()
         {
@@ -291,6 +318,11 @@ fn resolve_manifest_cal_defs(
                     ));
                 }
                 if let Some(fixed_addr) = address {
+                    if *fixed_addr < 0x8000_0000 {
+                        return Err(format!(
+                            "cal_def '{parent_name}' {axis_label} address 0x{fixed_addr:08X} must be a TC1791 flash address (>= 0x80000000)"
+                        ));
+                    }
                     // Validate fixed TC1791 flash address (e.g. stock OEM `AXIS_PTS` data).
                     let _ = format::simos18_addr_to_file_offset(*fixed_addr).map_err(|e| {
                         format!(
@@ -306,6 +338,11 @@ fn resolve_manifest_cal_defs(
                         decimals: *decimals,
                     });
                 }
+                let cal_base = cal_base.ok_or_else(|| {
+                    format!(
+                        "cal_def '{parent_name}' {axis_label} requires a non-empty CAL_CAVE or an explicit OEM 'address'"
+                    )
+                })?;
                 let sym_off = match symbol {
                     Some(sym) => {
                         resolve_cal_symbol_offset(sym, cal_base, cal_len, parsed_elf, symbols)?
@@ -2207,13 +2244,18 @@ fn cmd_inspect(args: &[String]) -> Result<(), String> {
             patch.cal_defs.len()
         );
         for d in &patch.cal_defs {
-            let loc = match cal_base {
-                Some(base) => {
-                    let addr = base + d.cal_offset;
-                    let off = simos18_addr_to_file_offset(addr).unwrap_or(0);
-                    format!("0x{addr:08x} (file 0x{off:06x})")
+            let loc = if d.cal_offset >= 0x8000_0000 {
+                let off = simos18_addr_to_file_offset(d.cal_offset).unwrap_or(0);
+                format!("0x{:08x} (file 0x{off:06x}, OEM)", d.cal_offset)
+            } else {
+                match cal_base {
+                    Some(base) => {
+                        let addr = base + d.cal_offset;
+                        let off = simos18_addr_to_file_offset(addr).unwrap_or(0);
+                        format!("0x{addr:08x} (file 0x{off:06x})")
+                    }
+                    None => format!("CAL+0x{:04x}", d.cal_offset),
                 }
-                None => format!("CAL+0x{:04x}", d.cal_offset),
             };
             let dims = match d.kind {
                 caldef::CalDefKind::Scalar => "1".to_string(),
@@ -2917,5 +2959,87 @@ mod tests {
             remove_patches_from_buffer(&mut fw, order, false).unwrap();
             assert_eq!(fw, stock);
         }
+    }
+
+    #[test]
+    fn test_resolve_oem_cal_defs_without_cal_cave_and_stpc_roundtrip() {
+        let json = r#"{
+            "name": "swg_oem_test",
+            "sw_id": "SC800S50",
+            "cal_defs": [
+                {
+                    "id": "swg_x_rpm",
+                    "kind": "table1d",
+                    "name": "SWG X-Axis: Engine Speed (n)",
+                    "category": "Simple Wastegate (SWG)",
+                    "address": "0xA08196FC",
+                    "type": "u16",
+                    "count": 16,
+                    "units": "RPM"
+                },
+                {
+                    "id": "swg_y_put_sp",
+                    "kind": "table1d",
+                    "name": "SWG Y-Axis: Boost Setpoint (put_sp)",
+                    "category": "Simple Wastegate (SWG)",
+                    "address": "0xA081974A",
+                    "type": "u16",
+                    "count": 10,
+                    "units": "hPa",
+                    "equation": "X/12.060177"
+                },
+                {
+                    "kind": "table2d",
+                    "name": "SWG Precontrol VVL 0 (ip_fac_bpa_sp[0])",
+                    "category": "Simple Wastegate (SWG)",
+                    "address": "0xA08199F6",
+                    "type": "u16",
+                    "rows": 10,
+                    "cols": 16,
+                    "major_order": "col",
+                    "units": "-",
+                    "equation": "(X-32768)/16384",
+                    "x_axis": "swg_x_rpm",
+                    "y_axis": "swg_y_put_sp"
+                }
+            ]
+        }"#;
+        let m = manifest::parse_manifest_str(json).unwrap();
+        let defs = resolve_manifest_cal_defs(&m.cal_defs, None, 0, None, &HashMap::new()).unwrap();
+        assert_eq!(defs.len(), 3);
+        assert_eq!(defs[0].cal_offset, 0xA081_96FC);
+        assert_eq!(defs[2].cal_offset, 0xA081_99F6);
+        assert!(defs[2].col_major);
+        assert_eq!(defs[2].x_axis.as_ref().unwrap().cal_offset, 0xA081_96FC);
+        assert_eq!(defs[2].y_axis.as_ref().unwrap().cal_offset, 0xA081_974A);
+
+        let patch = StpPatch {
+            version: STP_VERSION_V2,
+            flags: 0,
+            target_size: 0x40_0000,
+            sw_id: "SC800S50".into(),
+            name: "swg_oem_test".into(),
+            payload_crc32: 0,
+            hunks: vec![],
+            reloc_meta: None,
+            cal_defs: defs,
+        };
+        let raw = patch.to_bytes().unwrap();
+        let decoded = StpPatch::from_bytes(&raw).unwrap();
+        assert_eq!(decoded.version, STP_VERSION_V2);
+        assert_eq!(decoded.cal_defs.len(), 3);
+
+        // Reject relative cal_def when CAL_CAVE is absent
+        let rel_json = r#"{
+            "name": "bad_rel",
+            "sw_id": "SC800S50",
+            "cal_defs": [
+                { "kind": "scalar", "name": "Rel", "offset": "0x0", "type": "u8" }
+            ]
+        }"#;
+        let rm = manifest::parse_manifest_str(rel_json).unwrap();
+        let err =
+            resolve_manifest_cal_defs(&rm.cal_defs, None, 0, None, &HashMap::new()).unwrap_err();
+        assert!(err.contains("CAL_CAVE"), "got: {err}");
     }
 }

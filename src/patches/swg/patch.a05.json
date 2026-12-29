@@ -17,5 +17,73 @@
       "target_symbol": "scoom_swg_axis2",
       "orig_bytes": "6d bc 47 bf"
     }
+  ],
+  "cal_defs": [
+    {
+      "id": "swg_x_rpm",
+      "kind": "table1d",
+      "name": "SWG X-Axis: Engine Speed (n)",
+      "category": "Simple Wastegate (SWG)",
+      "address": "0xA083D092",
+      "type": "u16",
+      "count": 16,
+      "units": "RPM",
+      "equation": "X",
+      "decimals": 0,
+      "min": 0,
+      "max": 8000,
+      "description": "OEM ldp_fac_1_ip_fac_bpa_sp data (after 2-byte count header @ 0xA083D090). SWG replaces fac_1_put_ad with engine speed n (RPM); rescale this axis for RPM."
+    },
+    {
+      "id": "swg_y_put_sp",
+      "kind": "table1d",
+      "name": "SWG Y-Axis: Boost Setpoint (put_sp)",
+      "category": "Simple Wastegate (SWG)",
+      "address": "0xA083D0E0",
+      "type": "u16",
+      "count": 10,
+      "units": "hPa",
+      "equation": "X/12.060177",
+      "decimals": 1,
+      "min": 0,
+      "max": 5434,
+      "description": "OEM ldp_fac_2_ip_fac_bpa_sp data (after 2-byte count header @ 0xA083D0DE). SWG replaces fac_2_put_ad with boost setpoint put_sp (hPa); rescale this axis for boost target."
+    },
+    {
+      "kind": "table2d",
+      "name": "SWG Precontrol VVL 0 (ip_fac_bpa_sp[0])",
+      "category": "Simple Wastegate (SWG)",
+      "address": "0xA083D368",
+      "type": "u16",
+      "rows": 10,
+      "cols": 16,
+      "major_order": "col",
+      "units": "-",
+      "equation": "(X-32768)/16384",
+      "decimals": 4,
+      "min": -2.0,
+      "max": 2.0,
+      "x_axis": "swg_x_rpm",
+      "y_axis": "swg_y_put_sp",
+      "description": "Column-major OEM wastegate precontrol map (VVL state 0), re-axised by SWG to Engine Speed n (X) x Boost Setpoint put_sp (Y). Re-calibrate both VVL 0 and VVL 1 tables."
+    },
+    {
+      "kind": "table2d",
+      "name": "SWG Precontrol VVL 1 (ip_fac_bpa_sp[1])",
+      "category": "Simple Wastegate (SWG)",
+      "address": "0xA083D4A8",
+      "type": "u16",
+      "rows": 10,
+      "cols": 16,
+      "major_order": "col",
+      "units": "-",
+      "equation": "(X-32768)/16384",
+      "decimals": 4,
+      "min": -2.0,
+      "max": 2.0,
+      "x_axis": "swg_x_rpm",
+      "y_axis": "swg_y_put_sp",
+      "description": "Column-major OEM wastegate precontrol map (VVL state 1), re-axised by SWG to Engine Speed n (X) x Boost Setpoint put_sp (Y). Re-calibrate both VVL 0 and VVL 1 tables."
+    }
   ]
 }

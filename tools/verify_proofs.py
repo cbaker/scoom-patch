@@ -28,7 +28,7 @@ from typing import Any
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
-ALL_PATCHES = ("cbrick", "cop_off", "free_sap", "hsl", "immo_off", "multimap", "swg")
+ALL_PATCHES = ("cbrick", "cop_off", "free_sap", "hsl", "immo_off", "multimap", "sewg", "swg")
 ALL_TARGETS = ("s50", "a05")
 
 # Max allowed IR div/rem instructions (0 = strictly division-free).
@@ -38,6 +38,7 @@ IR_DIV_BUDGET: dict[str, int | None] = {
     "free_sap": 0,
     "hsl": 0,
     "immo_off": 0,
+    "sewg": 1,
     "swg": 0,
     "multimap": None,  # Audited and reported; guarded by span/ticks checks.
 }
@@ -49,6 +50,7 @@ STACK_BUDGET: dict[str, int] = {
     "free_sap": 0,
     "hsl": 0,
     "immo_off": 0,
+    "sewg": 0,
     "swg": 0,
     "multimap": 256,
 }
@@ -58,6 +60,7 @@ CSA_DEPTH_BUDGET: dict[str, int] = {
     "free_sap": 0,
     "hsl": 0,
     "immo_off": 0,
+    "sewg": 0,
     "swg": 0,
     "multimap": 4,
 }
@@ -709,7 +712,7 @@ def main() -> int:
         "--patch",
         action="append",
         choices=ALL_PATCHES,
-        help="Patch crate to verify (repeatable; defaults to all 7).",
+        help="Patch crate to verify (repeatable; defaults to all 8).",
     )
     parser.add_argument(
         "--target",

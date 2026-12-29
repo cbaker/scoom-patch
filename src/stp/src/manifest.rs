@@ -108,6 +108,8 @@ pub struct CalDefManifest {
     pub description: String,
     pub category: String,
     pub symbol: Option<String>,
+    /// Optional fixed TC1791 flash address (e.g. stock OEM calibration parameter `0xA08xxxxx`).
+    pub address: Option<u32>,
     pub offset: u32,
     pub data_type: CalDataType,
     pub rows: u16,
@@ -548,6 +550,15 @@ fn parse_cal_defs(obj: &HashMap<String, JsonVal>) -> Result<Vec<CalDefManifest>,
             .get("symbol")
             .and_then(JsonVal::as_str)
             .map(str::to_string);
+        let address = match m.get("address") {
+            Some(v) => Some(v.as_u32()?),
+            None => None,
+        };
+        if symbol.is_some() && address.is_some() {
+            return Err(format!(
+                "cal_defs[{idx}] ('{name}') cannot specify both 'symbol' and 'address'"
+            ));
+        }
         let offset = match m.get("offset") {
             Some(v) => v.as_u32()?,
             None => 0,
@@ -641,6 +652,7 @@ fn parse_cal_defs(obj: &HashMap<String, JsonVal>) -> Result<Vec<CalDefManifest>,
             description,
             category,
             symbol,
+            address,
             offset,
             data_type,
             rows,
@@ -901,5 +913,43 @@ mod tests {
             m.hooks[1].orig_bytes.as_deref(),
             Some(&[0x6D, 0xF7, 0xC9, 0x84][..])
         );
+    }
+
+    #[test]
+    fn parses_oem_address_on_cal_defs_and_rejects_symbol_conflict() {
+        let ok_json = r#"{
+            "name": "swg_oem_cal",
+            "sw_id": "SC800S50",
+            "cal_defs": [
+                {
+                    "id": "swg_x_rpm",
+                    "kind": "table1d",
+                    "name": "SWG X-Axis: Engine Speed (n)",
+                    "address": "0xA08196FC",
+                    "type": "u16",
+                    "count": 16,
+                    "units": "RPM"
+                }
+            ]
+        }"#;
+        let m = parse_manifest_str(ok_json).unwrap();
+        assert_eq!(m.cal_defs[0].address, Some(0xA081_96FC));
+        assert_eq!(m.cal_defs[0].symbol, None);
+
+        let conflict_json = r#"{
+            "name": "bad_cal",
+            "sw_id": "SC800S50",
+            "cal_defs": [
+                {
+                    "kind": "scalar",
+                    "name": "Conflict",
+                    "symbol": "CAL_SYM",
+                    "address": "0xA0802CE8",
+                    "type": "u16"
+                }
+            ]
+        }"#;
+        let err = parse_manifest_str(conflict_json).unwrap_err();
+        assert!(err.contains("both 'symbol' and 'address'"), "got: {err}");
     }
 }

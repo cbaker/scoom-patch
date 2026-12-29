@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Build, pack, verify, stack-test, and checksum all 14 Scoom Patch (.stp v2)
-# artifacts (7 patches x s50/a05) without requiring OEM firmware binaries.
+# Build, pack, verify, stack-test, and checksum all 16 Scoom Patch (.stp v2)
+# artifacts (8 patches x s50/a05) without requiring OEM firmware binaries.
 #
 # Usage:
 #   ./tools/build_all_patches.sh [--out-dir=<path>] [--docker|--local]
@@ -30,8 +30,8 @@ case "${OUT_DIR}" in
     *)  OUT_DIR="${REPO_ROOT}/${OUT_DIR}" ;;
 esac
 
-ALL_PATCHES=(cbrick cop_off free_sap hsl immo_off multimap swg)
-STACKED_PATCHES=(swg multimap cbrick cop_off free_sap hsl)
+ALL_PATCHES=(cbrick cop_off free_sap hsl immo_off multimap sewg swg)
+STACKED_PATCHES=(swg sewg multimap cbrick cop_off free_sap hsl)
 TARGETS=(s50 a05)
 
 TMP_DIR="$(mktemp -d)"
@@ -100,4 +100,4 @@ python3 "${REPO_ROOT}/tools/verify_proofs.py" --mode=stp --stp-dir="${OUT_DIR}"
     fi
 )
 
-echo "Built and verified 14 .stp patches + SHA256SUMS.txt in ${OUT_DIR}"
+echo "Built and verified 16 .stp patches + SHA256SUMS.txt in ${OUT_DIR}"

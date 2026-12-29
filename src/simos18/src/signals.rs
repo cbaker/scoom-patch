@@ -183,6 +183,11 @@ pub type CbootValidateBlocksFn = unsafe extern "C" fn(boot_arg: u32) -> u32;
 /// TriCore EABI: `(d4 = reset_code: u32)`.
 pub type SwResetFn = unsafe extern "C" fn(reset_code: u32);
 
+/// Stock BSW PWM channel write routine (`bsw_pwm_set_duty` / `bsw_pwm_set_period`).
+///
+/// TriCore EABI: `(d4 = channel: u32, d5 = value: u32)`.
+pub type BswPwmWriteFn = unsafe extern "C" fn(channel: u32, value: u32);
+
 /// Core engine operating-point RAM signals shared across Simos 18 & 18.10 ASWs.
 ///
 /// Whether a box stores these in `DSPR` (`0xD001xxxx` on Simos 18.1 `S50`) or
@@ -631,6 +636,31 @@ pub trait UdsBootControl {
     unsafe fn call_stock_sw_reset(reset_code: u32) {
         let f: SwResetFn = unsafe { core::mem::transmute(Self::STOCK_SW_RESET_ADDR) };
         unsafe { f(reset_code) };
+    }
+}
+
+/// Verified BSW GPTA PWM channel descriptor and writer routines for pneumatic
+/// wastegate solenoid output (`PWM_WG` on ECU pin A21).
+pub trait PneumaticWastegateBsw {
+    /// Logical BSW PWM channel mapped to ECU pin A21 (GPTA cell `0x1000244` / `0x1000001`).
+    const PWM_WG_CHANNEL: u32;
+    /// GPTA timer clock driving the `PWM_WG` channel period divider (Hz).
+    const PWM_WG_TIMER_HZ: u32;
+    /// Verified PFLASH0 entry point of `bsw_pwm_set_duty(channel, duty_14)`.
+    const BSW_PWM_SET_DUTY_ADDR: usize;
+    /// Verified PFLASH0 entry point of `bsw_pwm_set_period(channel, period_ticks)`.
+    const BSW_PWM_SET_PERIOD_ADDR: usize;
+
+    #[inline(always)]
+    unsafe fn bsw_pwm_set_duty(channel: u32, duty_14: u32) {
+        let f: BswPwmWriteFn = unsafe { core::mem::transmute(Self::BSW_PWM_SET_DUTY_ADDR) };
+        unsafe { f(channel, duty_14) };
+    }
+
+    #[inline(always)]
+    unsafe fn bsw_pwm_set_period(channel: u32, period_ticks: u32) {
+        let f: BswPwmWriteFn = unsafe { core::mem::transmute(Self::BSW_PWM_SET_PERIOD_ADDR) };
+        unsafe { f(channel, period_ticks) };
     }
 }
 

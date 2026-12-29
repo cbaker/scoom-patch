@@ -10,7 +10,7 @@ Open-source ECU patches built in Rust for **Continental Simos 18.1 (`S50` / MK7)
 
 - **Open-source, unit-tested, and auditable by the community:** No mystery black-box blobs. Every patch is readable Rust backed by automated tests you can inspect and run yourself.
 - **Stack freely, remove cleanly:** Mix and match patches in a single pass with zero conflict headaches. Check what's installed or pull a single patch back out without rebuilding from scratch.
-- **Auto-generated TunerPro XDFs:** Tuning definitions live right inside the patch and export automatically on inject—no hunting through forums for outdated XDFs or broken offsets.
+- **Auto-generated TunerPro XDFs:** Tuning definitions live right inside the patch and export automatically on inject—covering both relocated `CAL_CAVE` tables (`multimap`) and re-axised/OEM flash tables on zero-`CAL_CAVE` patches (`swg`, `sewg`), with no hunting through forums for outdated XDFs or broken offsets.
 - **Built for both MK7 & MK7.5:** One unified codebase powers Simos 18.1 (`S50`) and Simos 18.10 (`A05`), so improvements land on both platforms together.
 - **Plays nice with community loggers:** Live logging compatibility with **SimosTools** and **VW_Flash** is protected automatically so patches never step on your logs.
 - **Built-in safety checks:** Every patch verifies it matches the right stock software and passes checksum validation before touching your binary.
@@ -24,6 +24,7 @@ Open-source ECU patches built in Rust for **Continental Simos 18.1 (`S50` / MK7)
 | **`multimap`** | Cruise-stalk map switching, ethanol flex fuel, and quiet rolling antilag | `S50`, `A05` | [multimap.md](docs/safety/multimap.md) |
 | **`hsl`** | High-speed OBD data logging and flashing support | `S50`, `A05` | [hsl.md](docs/safety/hsl.md) |
 | **`swg`** | Simple direct **RPM × Target Boost** wastegate control | `S50`, `A05` | [swg.md](docs/safety/swg.md) |
+| **`sewg`** | Simple **external/pneumatic** wastegate (`RPM × Target Boost` + pin A21 `PWM_WG`) | `S50`, `A05` | [sewg.md](docs/safety/sewg.md) |
 | **`cbrick`** | Bootloader crash recovery to help prevent bricked ECUs | `S50`, `A05` | [cbrick.md](docs/safety/cbrick.md) |
 | **`cop_off`** | Removes the catalyst/GPF torque ceiling for high-power builds | `S50`, `A05` | [cop_off.md](docs/safety/cop_off.md) |
 | **`free_sap`** | Keeps the Secondary Air Pump output permanently off | `S50`, `A05` | [free_sap.md](docs/safety/free_sap.md) |
@@ -42,7 +43,10 @@ Unlike the public freeware multi-map patch, this one also includes **quiet, non-
 Unlocks fast OBD memory logging and flashing support compatible with **SimosTools** and **VW_Flash**, including an engine-off safety-interlocked reboot into programming mode. Unlike the public freeware logger patch (which sits at a fixed flash address), it **auto-relocates** so it stacks cleanly alongside anything else, and adds hardened buffer-length bounds checks verified by unit tests.
 
 ### `swg` — Simple Wastegate
-Replaces the complicated factory turbine physics model with a straightforward **RPM × Target Boost** wastegate table for easier big-turbo tuning, while keeping factory valve-lift switching and safety controls intact.
+Replaces the complicated factory turbine physics model with a straightforward **RPM × Target Boost** wastegate table for easier big-turbo tuning, while keeping factory valve-lift switching and safety controls intact. Auto-exports a TunerPro `.xdf` pointing directly to the re-axised OEM `ip_fac_bpa_sp[0..1]` tables and `(n, put_sp)` axes on inject.
+
+### `sewg` — Simple External (Pneumatic) Wastegate
+Enables **RPM × Target Boost** pneumatic / MAC-valve external wastegate control on ECU **pin A21** (`PWM_WG`) safely—detaching `SAV` from the shared PWM channel, keeping `c_conf_pin_var = 0` so `S50`'s electric coolant thermostat (`RVC` / N493) stays active, and replacing the stubbed-out `PWM_WG` BSW functions on `A05`. Auto-exports a TunerPro `.xdf` covering the re-axised precontrol maps, pneumatic switch/frequency scalars, and EPC/manual MAC-valve PWM tables on inject.
 
 ### `cbrick` — Anti-Brick Crash Recovery
 A safety net for your ECU: after an abnormal crash or watchdog trap, it keeps the ECU in OBD-recoverable bootloader mode instead of endlessly boot-looping into a broken engine app. Normal shutdowns and power cycles pass straight through untouched.
@@ -60,7 +64,7 @@ Bypasses the software immobilizer check for bench testing, engine swaps, and ded
 
 ## Stack & Go
 
-Prebuilt `.stp` patches (plus `SHA256SUMS.txt`) are published on **GitHub Releases**. You can also build all 14 patches locally into `patches/` with `make patches` (no OEM firmware required).
+Prebuilt `.stp` patches (plus `SHA256SUMS.txt`) are published on **GitHub Releases**. You can also build all 16 patches locally into `patches/` with `make patches` (no OEM firmware required).
 
 ```bash
 # Stack multiple patches into one binary (+ auto-export TunerPro XDF)
