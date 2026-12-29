@@ -78,6 +78,9 @@ run_tricore_tool() {
             exit 1
         fi
         docker run --rm --platform linux/amd64 \
+            --network=none \
+            --cap-drop=ALL \
+            --security-opt=no-new-privileges \
             -u "$(id -u):$(id -g)" \
             -v "${REPO_ROOT}:/work" \
             -w /work \

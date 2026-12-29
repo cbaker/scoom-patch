@@ -4,6 +4,8 @@ A reverse-engineering and custom-patch workspace for **Continental Simos 18 & 18
 
 > **New to ECU reverse-engineering jargon?** Check out [glossary.md](glossary.md) for plain-English ("explain like I'm 5") definitions of terms like *code cave*, *cal cave*, *hook*, *hunk*, *A2L*, *XDF*, and the Rust-to-TriCore pipeline.
 >
+> **Patch inventory:** See [patches.md](patches.md) for the full catalog of available patches, feature guides, and supported ECU targets.
+>
 > **Safety proofs & verification:** See [docs/safety/README.md](docs/safety/README.md) for automated static verification (`P1`–`P7`), per-patch proof dossiers, and FMEA notes.
 
 ## Physical Test Inventory
@@ -37,7 +39,7 @@ Tracks hardware verification status for every patch across both supported ECU ar
 - `tools/build_patch.sh` — End-to-end Rust -> LLVM bitcode -> C -> TriCore ELF -> `.stp` + patched `.bin` build script.
 - `tools/verify_proofs.py` — Automated static safety verifier for LLVM IR, TriCore ELF/disassembly, manifests, and `.stp` v2 patches.
 - `docs/safety/` — Safety proof methodology ([docs/safety/README.md](docs/safety/README.md)) and per-patch proof dossiers.
-- `patches/` — Generated custom `.stp` patch files.
+- `patches/` — Generated custom `.stp` patch files (see [patches.md](patches.md) for the patch inventory).
 
 ## Rust-to-C-to-TriCore Build Pipeline
 

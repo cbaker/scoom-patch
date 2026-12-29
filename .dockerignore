@@ -1,0 +1,6 @@
+# Dockerfile.tricore downloads/builds all toolchain components without COPYing
+# repository files. Exclude the workspace by default so local OEM binaries,
+# .a2l files, .git history, and build/target directories never enter the
+# Docker build context.
+*
+!docker/Dockerfile.tricore

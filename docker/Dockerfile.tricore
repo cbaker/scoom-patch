@@ -7,10 +7,11 @@
 # Then run:
 #   ./tools/build_patch.sh example_patch --docker
 
-FROM ubuntu:24.04
+FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
 
 ENV DEBIAN_FRONTEND=noninteractive
 
+ARG LLVM_GPG_KEY_SHA256="8b2a587ffd672c4687e7581dad4b2f6c1bb2ad6b480cd9771ba2ff48e0b8c75d"
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     ca-certificates \
@@ -23,8 +24,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 \
     xz-utils \
     zlib1g-dev \
-    && curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o /etc/apt/trusted.gpg.d/apt.llvm.org.asc \
-    && echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-22 main" > /etc/apt/sources.list.d/llvm22.list \
+    && install -d -m 0755 /usr/share/keyrings \
+    && curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o /usr/share/keyrings/apt.llvm.org.asc \
+    && echo "${LLVM_GPG_KEY_SHA256}  /usr/share/keyrings/apt.llvm.org.asc" | sha256sum -c - \
+    && chmod 0644 /usr/share/keyrings/apt.llvm.org.asc \
+    && echo "deb [signed-by=/usr/share/keyrings/apt.llvm.org.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-22 main" > /etc/apt/sources.list.d/llvm22.list \
     && apt-get update \
     && apt-get install -y --no-install-recommends llvm-22 llvm-22-dev \
     && rm -rf /var/lib/apt/lists/*
@@ -42,8 +46,12 @@ RUN git clone https://github.com/JuliaHubOSS/llvm-cbe.git /tmp/llvm-cbe \
 
 # 2. Install prebuilt open-source TriCore GCC 13.4.1 toolchain (tricore-elf-gcc, ld, objcopy, objdump, nm)
 ARG TRICORE_TOOLCHAIN_URL="https://github.com/NoMore201/tricore-gcc-toolchain/releases/download/13.4.1/tricore-gcc-13.4.1-linux.tar.gz"
+ARG TRICORE_TOOLCHAIN_SHA256="22dbe2fc5195a24736b0b091a2f53f609ad0f6a35b45bfa8db8c2176c28f9a70"
 RUN mkdir -p /opt/tricore \
-    && curl -fsSL "${TRICORE_TOOLCHAIN_URL}" | tar -xz --strip-components=1 -C /opt/tricore
+    && curl -fsSL "${TRICORE_TOOLCHAIN_URL}" -o /tmp/tricore-gcc.tar.gz \
+    && echo "${TRICORE_TOOLCHAIN_SHA256}  /tmp/tricore-gcc.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/tricore-gcc.tar.gz --strip-components=1 -C /opt/tricore \
+    && rm -f /tmp/tricore-gcc.tar.gz
 
 ENV PATH="/opt/tricore/bin:${PATH}"
 
